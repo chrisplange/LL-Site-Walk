@@ -1,17 +1,18 @@
 /* Observer service worker: caches the whole app so it opens with no signal.
    To ship an update, change VERSION; phones pick it up the next time they open the app online. */
-const VERSION = 'observer-2.6.1';
+const VERSION = 'observer-2.6.2';
 const ASSETS = [
   './', './index.html', './app.js', './manifest.webmanifest',
   './vendor/pdf.min.js', './vendor/pdf.worker.min.js', './vendor/jspdf.umd.min.js', './vendor/pdf-lib.min.js',
   './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png', './icons/apple-touch-icon.png',
-  './brand/ll-logo.svg', './fonts/inter-var.woff2', './fonts/TimelessSerif-Medium.woff2'
+  './brand/ll-logo.svg', './fonts/inter-var.woff2', './fonts/TimelessSerif-Medium.woff2',
+  './fonts/report/Inter-Regular.ttf', './fonts/report/Inter-Bold.ttf', './fonts/report/Inter-Italic.ttf'
 ];
 /* Some hosts (Cloudflare Pages) redirect /index.html to /. Browsers refuse to open a page from a
    cached redirect, so every file is stored as a clean, non-redirected copy. A redirect that lands on the wrong
    kind of file (a sign-in page in place of app.js) fails the install, so the working copy stays. */
-const KIND = { js: 'javascript', html: 'html', webmanifest: 'json', png: 'image/png', svg: 'image/svg', woff2: 'font' };
-const kindOk = (a, r) => { const want = KIND[(a.match(/\.(\w+)$/) || [, 'html'])[1]]; return !want || (r.headers.get('content-type') || '').includes(want); };
+const KIND = { js: 'javascript', html: 'html', webmanifest: 'json', png: 'image/png', svg: 'image/svg', woff2: 'font', ttf: 'font|octet-stream' }; // patterns: hosts send .ttf as font/ttf, font/sfnt, application/x-font-ttf or octet-stream
+const kindOk = (a, r) => { const want = KIND[(a.match(/\.(\w+)$/) || [, 'html'])[1]]; return !want || RegExp(want).test(r.headers.get('content-type') || ''); };
 const clean = (r, a) => !r.redirected ? r : a && !kindOk(a, r) ? Promise.reject(new Error(a + ' redirected to ' + r.url))
   : r.blob().then(b => new Response(b, { status: r.status, statusText: r.statusText, headers: r.headers }));
 self.addEventListener('install', e => {

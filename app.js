@@ -3,7 +3,7 @@
    Everything is saved on the device first (IndexedDB), so it works with no signal. When the app is hosted with
    its sync server (_worker.js on Cloudflare), surveys also sync to the signed-in person's account. */
 
-const APP_VERSION = '2.6.1';
+const APP_VERSION = '2.6.2';
 /* Report header/footer text. Set `site` to a web address to show it in the footer. */
 const BRAND = { name: 'Observer', tagline: 'Site survey report', site: '', logo: 'brand/ll-logo.svg' };
 
@@ -1210,27 +1210,61 @@ function pinPainter(stops) {
 }
 /* Fraction of the sheet's longer side shown in each stop's plan close-up. */
 const SNIP_FRACTION = 0.28;
-/* jsPDF's built-in Helvetica only has the WinAnsi (cp1252) characters; one character outside it garbles the
-   whole line. Curly quotes, dashes and … are in it; swap other usual offenders for look-alikes, strip accents it lacks, show the rest as '?'. */
-const PDF_SUB = { '′': "'", '″': '"', '‴': "'''", '→': '->', '←': '<-', '↔': '<->', '⇒': '=>', '≥': '>=', '≤': '<=', '≠': '!=', '≈': '~', '−': '-', '‐': '-', '‑': '-', '‒': '-', '―': '—', 'Ł': 'L', 'ł': 'l', 'Đ': 'D', 'đ': 'd', 'ı': 'i', '\u00a0': ' ', '\u2009': ' ', '\u202f': ' ', '\t': ' ' };
+/* Report text. The report is set in Inter (fonts/report: static TTFs subset to Latin, Greek, Cyrillic, punctuation,
+   arrows, common maths). INTER_CP lists the subset's code points; anything else gets a look-alike or '?'.
+   If the TTFs can't load it falls back to jsPDF's built-in Helvetica, which only has WinAnsi (cp1252): one
+   character outside it garbles the whole line, so usual offenders get look-alikes, accents it lacks are stripped. */
+const PDF_SUB = { '′': "'", '″': '"', '‴': "'''", '→': '->', '←': '<-', '↔': '<->', '⇒': '=>', '≥': '>=', '≤': '<=', '≠': '!=', '≈': '~', '−': '-', '‐': '-', '‑': '-', '‒': '-', '―': '—', 'Ł': 'L', 'ł': 'l', 'Đ': 'D', 'đ': 'd', 'ı': 'i', '\u00a0': ' ', '\u2009': ' ', '\u202f': ' ', '\u00ad': '', '\t': ' ', '\u2028': ' ', '\u2029': ' ' };
 const CP1252 = '€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ';
 const pdfOk = ch => ch === '\n' || (ch >= ' ' && ch <= '~') || (ch >= '\u00a0' && ch <= '\u00ff') || CP1252.includes(ch);
-function pdfSafe(t) {
+const INTER_CP = ('20-7e,a0-ac,ae-148,14a-1c3,1c5-24f,2bb-2bc,2c6-2dd,374-376,37a-37f,384-38a,38c,38e-3a1,3a3-3d7,3dc-3dd,3f0-3f6,3f9-3fa,3fc-479,' +
+  '480-49d,4a0-4ff,52f,1e00-1e9b,1e9d-1f15,1f18-1f1d,1f20-1f45,1f48-1f4d,1f50-1f57,1f59,1f5b,1f5d,1f5f-1f7d,1f80-1fb4,1fb6-1fc4,1fc6-1fd3,' +
+  '1fd6-1fdb,1fdd-1fef,1ff2-1ff4,1ff6-1ffe,2000-200a,2010-2027,202f-2055,2057,205f,2070-2071,2074-208e,2090-209c,20a0-20af,20b1-20b5,' +
+  '20b8-20ba,20bc-20c0,2100-2101,2103,2105-2106,2109,2113,2116-2117,211e-2122,2126,212a-212b,212e,2132,213b,214d,2150-217f,2183-2186,' +
+  '2189,2190-2199,21a9-21aa,21b0-21b1,21b3-21b5,21ba-21bb,21d0,21d2,21d4,21de-21df,21e4-21e5,21e7,21ea,2202,2205-2206,220f,2211-2212,' +
+  '221a,221e,222b,2236,2248,2260,2264-2265,2295-2298').split(',').map(r => { const [a, b = a] = r.split('-').map(h => parseInt(h, 16)); return [a, b]; });
+const interOk = ch => { const c = ch.codePointAt(0); return c === 10 || INTER_CP.some(([a, b]) => c >= a && c <= b); };
+function pdfSafe(t, inter) {
+  const ok = inter ? interOk : pdfOk;
   let o = '';
-  for (const ch of String(t ?? '').normalize('NFC').replace(/[\u200b-\u200d\ufe0e\ufe0f]|\ud83c[\udffb-\udfff]/g, '')) {
+  for (const ch of String(t ?? '').normalize('NFC').replace(/[\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\u20e3\ufe00-\ufe0f\u{1f3fb}-\u{1f3ff}\u{1f1e6}-\u{1f1ff}\u{e0020}-\u{e007f}]/gu, '')) {
+    if (inter && ok(ch)) { o += ch; continue; } // Inter has it: keep as typed
     if (ch in PDF_SUB) { o += PDF_SUB[ch]; continue; }
-    if (pdfOk(ch)) { o += ch; continue; }
+    if (ok(ch)) { o += ch; continue; }
     if (/\p{Extended_Pictographic}/u.test(ch)) continue; // emoji: leave out
     const b = ch.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-    o += b && [...b].every(pdfOk) ? b : '?';
+    if (inter && !b) continue; // stray combining mark
+    o += b && [...b].every(ok) ? b : '?';
   }
   return o;
+}
+/* Inter TTFs as base64, fetched on the first report and kept for later ones. A failure isn't kept, so the next report retries. */
+const REPORT_FONTS = { normal: 'Inter-Regular', bold: 'Inter-Bold', italic: 'Inter-Italic' };
+let reportFonts = null;
+async function loadReportFonts() {
+  if (reportFonts) return reportFonts;
+  const b64 = u => { let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
+  const got = await Promise.all(Object.entries(REPORT_FONTS).map(async ([st, f]) => {
+    const r = await fetch(`fonts/report/${f}.ttf`, AbortSignal.timeout ? { signal: AbortSignal.timeout(8000) } : {}); // a stalled fetch falls back too
+    if (!r.ok) throw new Error(f + ' ' + r.status);
+    const u = new Uint8Array(await r.arrayBuffer());
+    if (u[0] !== 0 || u[1] !== 1 || u[2] !== 0 || u[3] !== 0) throw new Error(f + ' is not a TrueType font'); // e.g. a sign-in page
+    return [st, b64(u)];
+  }));
+  return (reportFonts = Object.fromEntries(got));
 }
 
 async function buildReport(progress) {
   const { jsPDF } = window.jspdf;
   const doc = new jsPDF({ unit: 'pt', format: 'letter', compress: true });
-  { const t = doc.text, sp = doc.splitTextToSize, tw = doc.getTextWidth, f = x => Array.isArray(x) ? x.map(pdfSafe) : pdfSafe(x); // every string is made safe once, here
+  let inter = false;
+  try {
+    const ff = await loadReportFonts();
+    for (const [st, f] of Object.entries(REPORT_FONTS)) { doc.addFileToVFS(f + '.ttf', ff[st]); doc.addFont(f + '.ttf', 'Inter', st, undefined, 'Identity-H'); }
+    inter = true;
+  } catch (e) { console.warn('report font unavailable, using Helvetica', e); }
+  const font = st => doc.setFont(inter ? 'Inter' : 'helvetica', st);
+  { const t = doc.text, sp = doc.splitTextToSize, tw = doc.getTextWidth, f = x => Array.isArray(x) ? x.map(v => pdfSafe(v, inter)) : pdfSafe(x, inter); // every string is made safe once, here
     doc.text = function (x, ...a) { return t.call(this, f(x), ...a); };
     doc.splitTextToSize = function (x, ...a) { return sp.call(this, f(x), ...a); };
     doc.getTextWidth = function (x) { return tw.call(this, f(x)); }; }
@@ -1277,7 +1311,7 @@ async function buildReport(progress) {
   const ensure = (h) => { if (y + h > BOTTOM) { doc.addPage(); y = CT; return true; } return false; };
   const sectionHead = (t) => {
     ensure(40);
-    doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.setTextColor(...BLACK);
+    font('bold'); doc.setFontSize(12); doc.setTextColor(...BLACK);
     doc.text(t, M, y + 12);
     doc.setDrawColor(...ACCENT); doc.setLineWidth(1.5); doc.line(M, y + 18, M + CW, y + 18);
     y += 30;
@@ -1285,17 +1319,19 @@ async function buildReport(progress) {
 
   // Title block
   doc.setFillColor(...BLACK); doc.rect(M, y, CW, 108, 'F');
-  doc.setFont('helvetica', 'bold'); doc.setFontSize(8.5); doc.setTextColor(176, 170, 163);
+  font('bold'); doc.setFontSize(8.5); doc.setTextColor(176, 170, 163);
   doc.text('SITE SURVEY', M + 18, y + 26, { charSpace: 1.4 });
   doc.setFontSize(21); doc.setTextColor(255, 255, 255);
-  const tl = doc.splitTextToSize(s.name || 'Untitled survey', CW - 36).slice(0, 2);
-  doc.text(tl, M + 18, y + 52);
+  const clip = (x, w, n) => { const l = doc.splitTextToSize(x, w); if (l.length > n) { l.length = n; l[n - 1] = l[n - 1].replace(/.{0,3}$/, '…'); } return l; }; // cut text ends in …
+  let tl = doc.splitTextToSize(s.name || 'Untitled survey', CW - 36);
+  if (tl.length > 1) { doc.setFontSize(19); tl = clip(s.name, CW - 36, 2); } // two lines: smaller and higher, clear of the meta row
+  doc.text(tl, M + 18, y + (tl.length > 1 ? 47 : 52));
   const meta = [['Surveyor', s.surveyor || '—'], ['Date', fmtDate(s.createdAt, false)], ['Stops', String(stops.length)], ['Photos', String(totalPhotos)], ['Issues', String(issues.length)]];
   let mx = M + 18; doc.setFontSize(9);
   for (const [k, v] of meta) {
-    doc.setFont('helvetica', 'normal'); doc.setTextColor(170, 170, 170); doc.text(k.toUpperCase(), mx, y + 88, { charSpace: 0.6 });
-    doc.setFont('helvetica', 'bold'); doc.setTextColor(255, 255, 255);
-    const vv = doc.splitTextToSize(v, 140)[0]; doc.text(vv, mx, y + 100);
+    font('normal'); doc.setTextColor(170, 170, 170); doc.text(k.toUpperCase(), mx, y + 88, { charSpace: 0.6 });
+    font('bold'); doc.setTextColor(255, 255, 255);
+    const vv = clip(v, 140, 1)[0]; doc.text(vv, mx, y + 100);
     mx += Math.max(70, doc.getTextWidth(vv) + 28, doc.getTextWidth(k.toUpperCase()) + 28);
   }
   y += 108 + 20;
@@ -1321,7 +1357,7 @@ async function buildReport(progress) {
       doc.addImage(img.data, 'JPEG', x, y, w, h, undefined, 'FAST');
       doc.setDrawColor(...DIV); doc.setLineWidth(0.75); doc.rect(x, y, w, h);
       y += h + 12;
-      doc.setFont('helvetica', 'italic'); doc.setFontSize(8.5); doc.setTextColor(...MID);
+      font('italic'); doc.setFontSize(8.5); doc.setTextColor(...MID);
       const cap = (multi ? `Stops on this sheet: ${pins.map(p => p.n).join(', ')}. ` : 'Numbered pins mark where each stop was documented. ') + (pins.some(p => p.issue) ? 'Red pins are issues.' : '');
       doc.text(doc.splitTextToSize(cap, CW), M, y + 4);
       y += 18;
@@ -1333,7 +1369,7 @@ async function buildReport(progress) {
   // Issues
   if (issues.length) {
     ensure(40);
-    doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.setTextColor(...RED);
+    font('bold'); doc.setFontSize(12); doc.setTextColor(...RED);
     doc.text(`Issues (${issues.length})`, M, y + 12);
     doc.setDrawColor(...RED); doc.setLineWidth(3); doc.line(M, y + 18, M + CW, y + 18);
     y += 30;
@@ -1349,12 +1385,12 @@ async function buildReport(progress) {
       doc.setFillColor(...RED_SOFT); doc.rect(M, top, CW, h, 'F');
       doc.setFillColor(...RED); doc.rect(M, top, 3, h, 'F');
       doc.circle(M + 20, top + 17, 9, 'F');
-      doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(255, 255, 255);
+      font('bold'); doc.setFontSize(9); doc.setTextColor(255, 255, 255);
       doc.text(String(p.n), M + 20, top + 20.2, { align: 'center' });
       doc.setFontSize(10.5); doc.setTextColor(...BLACK);
       y = top + 20;
       for (const l of zl) { doc.text(l, M + 38, y); y += 13; }
-      doc.setFont('helvetica', 'normal'); doc.setFontSize(10);
+      font('normal'); doc.setFontSize(10);
       if (dl.length) { doc.setTextColor(...MID); for (const l of dl) { doc.text(l, M + 38, y); y += 13; } doc.setTextColor(...BLACK); }
       for (const l of nl) { doc.text(l, M + 38, y); y += 13; }
       doc.setFontSize(8.5); doc.setTextColor(...MID);
@@ -1375,13 +1411,13 @@ async function buildReport(progress) {
   const cNote = cols.length - 2, cSheet = multi ? 2 : -1, cDim = anyDims ? (multi ? 3 : 2) : -1;
   const head = () => {
     doc.setFillColor(...BLACK); doc.rect(M, y, CW, 22, 'F');
-    doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(255, 255, 255);
+    font('bold'); doc.setFontSize(9); doc.setTextColor(255, 255, 255);
     let cx = M; for (const c of cols) { doc.text(c.t, cx + 7, y + 14.5); cx += c.w; }
     y += 22;
   };
   head();
   stops.forEach((p, i) => {
-    doc.setFont('helvetica', 'normal'); doc.setFontSize(9);
+    font('normal'); doc.setFontSize(9);
     const zl = doc.splitTextToSize(p.zone || '—', cols[1].w - 14).slice(0, 3);
     let nl = doc.splitTextToSize((p.note || '—').replace(/\s+/g, ' '), cols[cNote].w - 14);
     if (nl.length > 3) { nl = nl.slice(0, 3); nl[2] = nl[2].replace(/.{0,3}$/, '…'); }
@@ -1400,9 +1436,9 @@ async function buildReport(progress) {
     doc.setDrawColor(...DIV); doc.setLineWidth(0.5); doc.line(M, y + rh, M + CW, y + rh);
     doc.setTextColor(...BLACK);
     let cx = M;
-    doc.setFont('helvetica', 'bold'); if (p.issue) doc.setTextColor(...RED); doc.text(String(p.n), cx + 7, y + 15); cx += cols[0].w;
+    font('bold'); if (p.issue) doc.setTextColor(...RED); doc.text(String(p.n), cx + 7, y + 15); cx += cols[0].w;
     doc.text(zl, cx + 7, y + 15, { lineHeightFactor: 1.28 }); doc.setTextColor(...BLACK); cx += cols[1].w;
-    doc.setFont('helvetica', 'normal');
+    font('normal');
     if (multi) { doc.text(shl, cx + 7, y + 15, { lineHeightFactor: 1.28 }); cx += cols[cSheet].w; }
     if (anyDims) { doc.text(dml, cx + 7, y + 15, { lineHeightFactor: 1.28 }); cx += cols[cDim].w; }
     doc.text(nl, cx + 7, y + 15, { lineHeightFactor: 1.28 }); cx += cols[cNote].w;
@@ -1426,15 +1462,15 @@ async function buildReport(progress) {
     ensure(snip ? 54 + 210 * snip.h / snip.w + 18 : 70);
     doc.setFillColor(...(p.issue ? RED_SOFT : LO)); doc.rect(M, y, CW, 28, 'F');
     doc.setDrawColor(...(p.issue ? RED : BLACK)); doc.setLineWidth(p.issue ? 2.5 : 1.5); doc.line(M, y, M + CW, y);
-    doc.setFont('helvetica', 'bold'); doc.setFontSize(11.5); doc.setTextColor(...BLACK);
+    font('bold'); doc.setFontSize(11.5); doc.setTextColor(...BLACK);
     doc.text(doc.splitTextToSize(`Stop ${p.n} — ${p.zone || 'No location named'}`, p.issue ? CW - 180 : CW - 130)[0], M + 10, y + 18);
-    doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(...MID);
+    font('normal'); doc.setFontSize(8.5); doc.setTextColor(...MID);
     doc.text(fmtDate(p.createdAt), M + CW - 10, y + 18, { align: 'right' });
     if (p.issue) {
       const dw = doc.getTextWidth(fmtDate(p.createdAt));
-      doc.setFont('helvetica', 'bold'); doc.setTextColor(...RED);
+      font('bold'); doc.setTextColor(...RED);
       doc.text('ISSUE', M + CW - 22 - dw, y + 18, { align: 'right', charSpace: 0.8 });
-      doc.setFont('helvetica', 'normal'); doc.setTextColor(...MID);
+      font('normal'); doc.setTextColor(...MID);
     }
     y += 38;
     const sub = [`${p.photos?.length || 0} photo${(p.photos?.length || 0) === 1 ? '' : 's'}`];
@@ -1450,7 +1486,7 @@ async function buildReport(progress) {
       const top = y;
       doc.addImage(snip.data, 'JPEG', M, top, sw, sh2, undefined, 'FAST');
       doc.setDrawColor(...DIV); doc.setLineWidth(0.75); doc.rect(M, top, sw, sh2);
-      doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.setTextColor(...MID);
+      font('normal'); doc.setFontSize(7.5); doc.setTextColor(...MID);
       doc.text('Plan detail' + (multi ? ' — ' + shp.name : ''), M, top + sh2 + 10);
       const nx = M + sw + 14, nw = CW - sw - 14;
       let ny = top, broke = false;
@@ -1463,7 +1499,7 @@ async function buildReport(progress) {
       }
       y = (broke ? ny : Math.max(top + sh2 + 14, ny)) + 12;
     } else if (p.note) {
-      doc.setFont('helvetica', 'normal'); doc.setFontSize(10.5); doc.setTextColor(...BLACK);
+      font('normal'); doc.setFontSize(10.5); doc.setTextColor(...BLACK);
       for (const line of doc.splitTextToSize(p.note, CW)) { ensure(15); doc.text(line, M, y + 4); y += 14.5; }
       y += 8;
     }
@@ -1483,7 +1519,7 @@ async function buildReport(progress) {
         }
       }
       if (!pair.length) continue;
-      doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5);
+      font('normal'); doc.setFontSize(8.5);
       pair.forEach(q => { q.lines = doc.splitTextToSize(`Photo ${q.label}${q.name ? ' — ' + q.name : ''}`, colW).slice(0, 2); });
       const capH = Math.max(...pair.map(q => q.lines.length)) * 10.5;
       const imgH = Math.max(...pair.map(q => q.h));
@@ -1492,7 +1528,7 @@ async function buildReport(progress) {
       pair.forEach((q, k) => {
         const x = M + k * (colW + gap) + (colW - q.w) / 2;
         doc.addImage(q.im.data, 'JPEG', x, y, q.w, q.h, undefined, 'FAST');
-        doc.setFont('helvetica', q.name ? 'bold' : 'normal'); doc.setFontSize(8.5); doc.setTextColor(...(q.name ? BLACK : MID));
+        font(q.name ? 'bold' : 'normal'); doc.setFontSize(8.5); doc.setTextColor(...(q.name ? BLACK : MID));
         doc.text(q.lines, M + k * (colW + gap), y + q.h + 12, { lineHeightFactor: 1.2 });
       });
       y += rowH + 8;
@@ -1505,16 +1541,16 @@ async function buildReport(progress) {
   const N = doc.getNumberOfPages();
   for (let i = 1; i <= N; i++) {
     doc.setPage(i);
-    doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(...BLACK);
+    font('bold'); doc.setFontSize(9); doc.setTextColor(...BLACK);
     doc.text(BRAND.name, M, 38);
     const cw = doc.getTextWidth(BRAND.name);
-    doc.setFont('helvetica', 'normal'); doc.setTextColor(...MID);
+    font('normal'); doc.setTextColor(...MID);
     doc.text('  |  ' + BRAND.tagline, M + cw, 38);
     if (logo) { const lw = 33, lh = lw * logo.ar; doc.addImage(logo.data, 'PNG', M + CW - lw, 40 - lh, lw, lh, 'llogo'); }
     doc.setDrawColor(...ACCENT); doc.setLineWidth(1); doc.line(M, 46, M + CW, 46);
     doc.setLineWidth(0.5); doc.line(M, H - 44, M + CW, H - 44);
-    doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(...MID);
-    const foot = (s.name ? doc.splitTextToSize(s.name, 260)[0] + '  ·  ' : '') + (BRAND.site || ('Generated ' + fmtDate(new Date().toISOString())));
+    font('normal'); doc.setFontSize(8.5); doc.setTextColor(...MID);
+    const foot = (s.name ? clip(s.name, 260, 1)[0] + '  ·  ' : '') + (BRAND.site || ('Generated ' + fmtDate(new Date().toISOString())));
     doc.text(foot, M, H - 30);
     doc.text(`Page ${i} of ${N}`, M + CW, H - 30, { align: 'right' });
   }
