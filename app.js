@@ -3,7 +3,7 @@
    Everything is saved on the device first (IndexedDB), so it works with no signal. When the app is hosted with
    its sync server (_worker.js on Cloudflare), surveys also sync to the signed-in person's account. */
 
-const APP_VERSION = '2.6.2';
+const APP_VERSION = '2.6.3';
 /* Report header/footer text. Set `site` to a web address to show it in the footer. */
 const BRAND = { name: 'Observer', tagline: 'Site survey report', site: '', logo: 'brand/ll-logo.svg' };
 
@@ -292,7 +292,23 @@ function switchSheet(id) {
 async function showList() { await flushSaves(); closeSheet(); S.moving = null; closeDetailDocs(); clearURLs(); S.cur = null; $('surveyView').classList.remove('split'); document.body.classList.remove('split-on', 'ro'); show('list'); await renderList(); scheduleSync(300); }
 $('backBtn').onclick = showList;
 /* Appearance: Linen / Dark / Automatic (applied by the inline script in index.html) */
-if (window.observerTheme) { const th = $('themeSel'); th.value = window.observerTheme.get(); th.onchange = () => window.observerTheme.set(th.value); }
+/* Settings gear: Appearance menu (Linen / Dark / Automatic) */
+(() => {
+  const btn = $('gearBtn'), menu = $('gearMenu'), items = [...menu.querySelectorAll('[data-theme-opt]')];
+  const mark = () => { const t = window.observerTheme ? window.observerTheme.get() : 'linen'; items.forEach(b => b.setAttribute('aria-checked', String(b.dataset.themeOpt === t))); };
+  const open = on => {
+    menu.hidden = !on; btn.setAttribute('aria-expanded', String(on));
+    if (on) { mark(); (items.find(b => b.getAttribute('aria-checked') === 'true') || items[0]).focus(); }
+  };
+  btn.onclick = e => { e.stopPropagation(); open(menu.hidden); };
+  items.forEach(b => b.onclick = () => { if (window.observerTheme) window.observerTheme.set(b.dataset.themeOpt); mark(); setTimeout(() => { open(false); btn.focus(); }, 160); });
+  document.addEventListener('click', e => { if (!menu.hidden && !menu.contains(e.target) && e.target !== btn) open(false); });
+  document.addEventListener('keydown', e => {
+    if (menu.hidden) return;
+    if (e.key === 'Escape') { open(false); btn.focus(); }
+    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); const i = items.indexOf(document.activeElement); items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length].focus(); }
+  });
+})();
 
 function renderSurvey(full) {
   const s = S.cur; if (!s) return;

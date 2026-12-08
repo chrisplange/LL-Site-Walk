@@ -100,9 +100,25 @@ button{cursor:pointer;-webkit-tap-highlight-color:transparent}
 .brand .eye .iris{transition:transform .32s var(--ease)}
 @media (hover:hover){.brand:hover .eye .iris{transform:translateX(2px)}}
 .brand.blink .eye .lid{transform:scaleY(.08)}
-.llmark{flex:none;display:block;width:37px;height:25px;background:var(--logo);opacity:.92;
+.llmark{flex:none;display:block;width:52px;height:35px;background:var(--logo);opacity:.9;
   -webkit-mask:url(brand/ll-logo.svg) center/contain no-repeat;mask:url(brand/ll-logo.svg) center/contain no-repeat}
-.brandsep{width:1px;height:22px;background:var(--sep);flex:none}
+/* Settings gear + menu (Hoplite popover tokens) */
+.gearwrap{position:relative;flex:none;margin-right:-8px}
+.gear{display:grid;place-items:center;width:44px;height:44px;border:0;background:none;color:var(--label2);border-radius:var(--r-ctl);transition:color var(--t) var(--ease),background-color var(--t) var(--ease)}
+.gear svg{width:21px;height:21px;transition:transform .4s var(--ease)}
+@media (hover:hover){.gear:hover{color:var(--label);background:var(--fill2)}}
+.gear[aria-expanded="true"]{color:var(--label);background:var(--fill)}
+.gear[aria-expanded="true"] svg{transform:rotate(45deg)}
+.menu{position:absolute;right:0;top:calc(100% + 6px);z-index:30;min-width:220px;padding:6px;background:var(--sheet);border:1px solid var(--pop-border);border-radius:10px;box-shadow:var(--pop-shadow);
+  transform-origin:top right;display:flex;flex-direction:column}
+.menuhead{font-size:11px;font-weight:600;letter-spacing:.09em;text-transform:uppercase;color:var(--label3);padding:8px 10px 6px}
+.menu button{display:flex;flex-direction:column;align-items:flex-start;gap:1px;text-align:left;width:100%;min-height:44px;justify-content:center;padding:6px 10px 6px 34px;border:0;background:none;border-radius:var(--r-ctl);
+  font-size:15px;color:var(--label);position:relative;transition:background-color var(--t) var(--ease)}
+.menu button small{font-size:12px;color:var(--label3)}
+@media (hover:hover){.menu button:hover{background:var(--hl-row)}}
+.menu button:focus-visible{box-shadow:0 0 0 2px var(--accent)}
+.menu button[aria-checked="true"]::before{content:"";position:absolute;left:13px;top:50%;width:10px;height:5px;border-left:2px solid var(--accent);border-bottom:2px solid var(--accent);transform:translateY(-70%) rotate(-45deg)}
+@media (prefers-reduced-motion:no-preference){.menu:not([hidden]){animation:menuin var(--t) var(--ease)}@keyframes menuin{from{opacity:0;transform:scale(.96) translateY(-4px)}}}
 .back{background:none;border:0;color:var(--label);font-weight:600;font-size:16px;padding:8px 10px 8px 0;min-height:44px;display:inline-flex;align-items:center;gap:4px;transition:opacity var(--t) var(--ease)}
 .back::before{content:"";width:9px;height:9px;border-left:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg);margin-right:4px}
 @media (hover:hover){.back:hover{opacity:.7}}
@@ -188,10 +204,8 @@ select.field{appearance:none;-webkit-appearance:none;padding-right:34px;backgrou
 .emptycard h3{margin:0 0 6px;color:var(--label);font-size:20px;letter-spacing:-.02em}
 .emptycard p{margin:0;max-width:60ch;font-size:15px}
 .foot{font-size:12px;color:var(--label3);font-family:var(--mono)}
-.colophon{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;margin-top:18px;padding-top:12px;border-top:1px solid var(--sep-soft)}
-.colophon .foot{flex:1;min-width:200px}
-.appearance{display:inline-flex;align-items:center;gap:8px;font-size:12px;color:var(--label3)}
-.appearance select.field{width:auto;min-height:32px;padding:4px 30px 4px 10px;font-size:15px;background-color:var(--fill2);border-color:transparent}
+.colophon{display:flex;align-items:center;gap:16px;margin-top:28px;padding-top:16px;border-top:1px solid var(--sep-soft)}
+.colophon .foot{flex:1;min-width:0}
 
 /* ---------- survey header ---------- */
 #svName{font-size:28px;font-weight:700;letter-spacing:-.03em;line-height:1.1;background:transparent;border:0;border-bottom:1px solid transparent;padding:2px 0 4px;width:100%;color:var(--label);border-radius:0;
@@ -409,7 +423,7 @@ body.editing{overflow:hidden}
   .sheet .top .when{font-size:11px}
   .topbar .in{gap:10px}
 }
-@media (max-width:340px){.chip{font-size:11px}.brandsep{display:none}}
+@media (max-width:340px){.chip{font-size:11px}}
 
 /* ---------- motion: ease in and out, cubic-bezier(.4,0,.2,1) ---------- */
 .chip,.chip::before{transition:color var(--t) var(--ease),background-color var(--t) var(--ease)}
@@ -445,8 +459,17 @@ body.editing{overflow:hidden}
   <header class="topbar brandbar"><div class="in">
     <span class="brand" id="brandMark"><svg class="eye" viewBox="0 0 24 16" aria-hidden="true"><g class="lid"><path d="M1.2 8C4.6 3 8 1.2 12 1.2S19.4 3 22.8 8C19.4 13 16 14.8 12 14.8S4.6 13 1.2 8Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><g class="iris"><circle cx="12" cy="8" r="3.4" fill="currentColor"/><circle cx="13.2" cy="6.8" r=".9" fill="var(--brandbar)"/></g></g></svg>Observer</span>
     <span class="chip setup" id="netChip"></span>
-    <span class="brandsep" aria-hidden="true"></span>
-    <span class="llmark" role="img" aria-label="Lumber &amp; Light"></span>
+    <div class="gearwrap">
+      <button class="gear" id="gearBtn" aria-label="Settings" aria-haspopup="menu" aria-expanded="false" aria-controls="gearMenu">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7.6" fill="none" stroke="currentColor" stroke-width="3.2" stroke-dasharray="2.9 3.07" transform="rotate(-8 12 12)"/><circle cx="12" cy="12" r="5.6" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="2" fill="currentColor"/></svg>
+      </button>
+      <div class="menu" id="gearMenu" role="menu" aria-label="Settings" hidden>
+        <div class="menuhead">Appearance</div>
+        <button role="menuitemradio" data-theme-opt="linen" aria-checked="false">Linen</button>
+        <button role="menuitemradio" data-theme-opt="dark" aria-checked="false">Dark</button>
+        <button role="menuitemradio" data-theme-opt="auto" aria-checked="false">Automatic<small>Matches your device</small></button>
+      </div>
+    </div>
   </div></header>
   <main class="wrap">
     <div class="banner" id="signinBanner" hidden><p>Sign-in expired. Surveys still save here, but won't sync or update until you sign in.</p><button id="signinGo" class="btn primary">Sign in</button></div>
@@ -480,14 +503,8 @@ body.editing{overflow:hidden}
     <div class="slist" id="teamList"></div>
     <div class="row"><button class="btn" id="exportAllBtn" hidden>Export all surveys</button></div>
     <footer class="colophon">
+      <span class="llmark" role="img" aria-label="Lumber &amp; Light"></span>
       <div class="foot" id="storageInfo"></div>
-      <label class="appearance">Appearance
-        <select class="field" id="themeSel">
-          <option value="linen">Linen</option>
-          <option value="dark">Dark</option>
-          <option value="auto">Automatic</option>
-        </select>
-      </label>
     </footer>
   </main>
 </div>
