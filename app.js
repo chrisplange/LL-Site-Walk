@@ -3,7 +3,7 @@
    Everything is saved on the device first (IndexedDB), so it works with no signal. When the app is hosted with
    its sync server (_worker.js on Cloudflare), surveys also sync to the signed-in person's account. */
 
-const APP_VERSION = '2.7.1';
+const APP_VERSION = '2.7.2';
 /* Report header/footer text. Set `site` to a web address to show it in the footer. */
 const BRAND = { name: 'Observer', tagline: 'Site survey report', site: '', logo: 'brand/ll-logo.svg' };
 
@@ -837,6 +837,8 @@ function renderSheet(full) {
   if (full || document.activeElement !== $('sZone')) $('sZone').value = p.zone || '';
   if (full || document.activeElement !== $('sNote')) $('sNote').value = p.note || '';
   for (const [k] of DIM_KEYS) { const el = $('sDim' + k.toUpperCase()); if (full || document.activeElement !== el) el.value = (p.dims && p.dims[k]) || ''; }
+  if (full) $('sDims').open = false;                       // tucked away each time a stop opens
+  renderDimSum(p);
   const ph = p.photos || [];
   $('sPhotos').innerHTML = ph.map((id, i) => { const n = photoMarks(p, id).length; return `<button data-i="${i}" aria-label="Open photo ${i + 1}${n ? `, ${n} arrow${n === 1 ? '' : 's'}` : ''}"><img data-blob="${id}" alt="">${photoName(p, id) ? `<span class="cap">${esc(photoName(p, id))}</span>` : ''}${n ? `<span class="mk">↗${n > 1 ? n : ''}</span>` : ''}</button>`; }).join('');
   $('sPhotos').querySelectorAll('button').forEach(b => (b.onclick = () => openLightbox(+b.dataset.i)));
@@ -849,10 +851,13 @@ function renderSheet(full) {
   $('sMove').hidden = !S.cur.mapId;
   const ro = !!S.cur.readonly;
   for (const id of ['sZone', 'sNote', 'sDimW', 'sDimD', 'sDimH']) $(id).readOnly = ro;
+  $('sDims').hidden = ro && !hasDims(p);
   $('sIssue').disabled = ro; $('sChips').hidden = ro;
   $('sMove').textContent = p.x == null ? 'Place on plan' : 'Move pin';
   if (full) { $('sStatus').textContent = ''; $('sStatus').className = 'status'; $('sSaved').textContent = ''; }
 }
+/* Collapsed row shows what's filled in, so the twirl never hides data. */
+function renderDimSum(p) { const t = hasDims(p) ? dimsText(p) : 'Optional'; const el = $('sDimSum'); el.textContent = t; el.classList.toggle('set', hasDims(p)); }
 function setZone(v) { const p = sel(); if (!p) return; p.zone = v; S.lastZone = v; schedule(p); renderStops(); }
 $('sZone').addEventListener('input', e => setZone(e.target.value.trim()));
 $('sNote').addEventListener('input', e => { const p = sel(); if (!p) return; p.note = e.target.value; schedule(p); });
@@ -865,7 +870,7 @@ for (const [k] of DIM_KEYS) {
     const v = el.value.trim(), d = { ...(p.dims || {}) };
     if (v) d[k] = v; else delete d[k];
     if (Object.keys(d).length) p.dims = d; else delete p.dims;
-    schedule(p);
+    schedule(p); renderDimSum(p);
   });
   el.addEventListener('blur', () => { flushSaves(); renderStops(); });
   el.addEventListener('keydown', e => {
