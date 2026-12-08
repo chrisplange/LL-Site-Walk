@@ -99,8 +99,8 @@ button{cursor:pointer;-webkit-tap-highlight-color:transparent}
 .brand .eye .iris{transition:transform .32s var(--ease)}
 @media (hover:hover){.brand:hover .eye .iris{transform:translateX(2px)}}
 .brand.blink .eye .lid{transform:scaleY(.08)}
-.llmark{flex:none;display:block;width:52px;height:35px;background:var(--logo);opacity:.9;
-  -webkit-mask:url(brand/ll-logo.svg) center/contain no-repeat;mask:url(brand/ll-logo.svg) center/contain no-repeat}
+.llmark{flex:none;display:block;width:118px;height:21px;background:var(--logo);opacity:.9;
+  -webkit-mask:url(brand/ll-logo-h.svg) left center/contain no-repeat;mask:url(brand/ll-logo-h.svg) left center/contain no-repeat}
 /* Settings gear + menu (Hoplite popover tokens) */
 .gearwrap{position:relative;flex:none;margin-right:-8px}
 .gear{display:grid;place-items:center;width:44px;height:44px;border:0;background:none;color:var(--label2);border-radius:var(--r-ctl);transition:color var(--t) var(--ease),background-color var(--t) var(--ease)}
@@ -203,8 +203,8 @@ select.field{appearance:none;-webkit-appearance:none;padding-right:34px;backgrou
 .emptycard h3{margin:0 0 6px;color:var(--label);font-size:20px;letter-spacing:-.02em}
 .emptycard p{margin:0;max-width:60ch;font-size:15px}
 .foot{font-size:12px;color:var(--label3);}
-.colophon{display:flex;align-items:center;gap:16px;margin-top:28px;padding-top:16px;border-top:1px solid var(--sep-soft)}
-.colophon .foot{flex:1;min-width:0}
+.colophon{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 16px;margin-top:28px;padding-top:16px;border-top:1px solid var(--sep-soft)}
+.colophon .foot{min-width:0}
 
 /* ---------- survey header ---------- */
 #svName{font-size:28px;font-weight:700;letter-spacing:-.03em;line-height:1.1;background:transparent;border:0;border-bottom:1px solid transparent;padding:2px 0 4px;width:100%;color:var(--label);border-radius:0;

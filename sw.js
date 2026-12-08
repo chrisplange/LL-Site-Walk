@@ -1,11 +1,11 @@
 /* Observer service worker: caches the whole app so it opens with no signal.
    To ship an update, change VERSION; phones pick it up the next time they open the app online. */
-const VERSION = 'observer-2.6.4';
+const VERSION = 'observer-2.6.5';
 const ASSETS = [
   './', './index.html', './app.js', './manifest.webmanifest',
   './vendor/pdf.min.js', './vendor/pdf.worker.min.js', './vendor/jspdf.umd.min.js', './vendor/pdf-lib.min.js',
   './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png', './icons/apple-touch-icon.png',
-  './brand/ll-logo.svg', './fonts/inter-var.woff2', './fonts/TimelessSerif-Medium.woff2',
+  './brand/ll-logo.svg', './brand/ll-logo-h.svg', './fonts/inter-var.woff2', './fonts/TimelessSerif-Medium.woff2',
   './fonts/report/Inter-Regular.ttf', './fonts/report/Inter-Bold.ttf', './fonts/report/Inter-Italic.ttf'
 ];
 /* Some hosts (Cloudflare Pages) redirect /index.html to /. Browsers refuse to open a page from a
