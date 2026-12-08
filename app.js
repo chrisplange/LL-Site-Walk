@@ -3,7 +3,7 @@
    Everything is saved on the device first (IndexedDB), so it works with no signal. When the app is hosted with
    its sync server (_worker.js on Cloudflare), surveys also sync to the signed-in person's account. */
 
-const APP_VERSION = '1.2.0';
+const APP_VERSION = '1.3.0';
 /* Report header/footer text. Set `site` to a web address to show it in the footer. */
 const BRAND = { name: 'LikeNew', tagline: 'Site survey report', site: '', logo: 'brand/ll-logo.svg' };
 
@@ -36,7 +36,7 @@ function vanish(el, ms = 200) {
 /* A small pill that floats above the bottom action bar (never over it) and lets taps through. */
 function toast(msg, ms = 4500) {
   const t = $('toast'); t.textContent = msg;
-  ms = Math.min(ms, 1200 + String(msg).length * 28);  // as long as it takes to read: ~1.5 s for "Stop 3 moved", 4 s cap for long errors
+  ms = Math.min(ms, 1200 + String(msg).length * 28);  // as long as it takes to read: ~1.5 s for "Pin 3 moved", 4 s cap for long errors
   const bar = $('actionBar');
   const lift = bar && !bar.hidden && !$('surveyView').hidden && $('sheet').hidden && getComputedStyle(bar).position === 'fixed'
     ? Math.max(0, innerHeight - bar.getBoundingClientRect().top) : 0;
@@ -188,7 +188,7 @@ async function renderList() {
   const allStops = await idb.all('stops');
   const L = $('surveyList'), sync = !!SYNC.available;
   if (!S.surveys.length) {
-    L.innerHTML = `<div class="emptycard"><h3>No surveys yet</h3><p>Tap <b>New survey</b>, load a plan and drop a pin at each stop. Everything saves on this device${sync ? ' and syncs when there’s a signal' : ''}. When you’re done, build the report and share it.</p></div>`;
+    L.innerHTML = `<div class="emptycard"><h3>No surveys yet</h3><p>Tap <b>New survey</b>, load a plan and drop a pin at each spot. Everything saves on this device${sync ? ' and syncs when there’s a signal' : ''}. When you’re done, build the report and share it.</p></div>`;
   } else {
     L.innerHTML = S.surveys.map(s => {
       const st = allStops.filter(p => p.surveyId === s.id);
@@ -201,7 +201,7 @@ async function renderList() {
       return `<button class="scard" data-id="${s.id}" data-stops="${st.length}">
         <span class="sname">${esc(s.name || 'Untitled survey')}</span>
         <span class="smeta">${esc(fmtDate(s.createdAt, false))}${s.surveyor ? ' · ' + esc(s.surveyor) : ''}</span>
-        <span class="scount"><b>${st.length}</b> stop${st.length === 1 ? '' : 's'} · <b>${ph}</b> photo${ph === 1 ? '' : 's'}${iss ? ` · <b style="color:var(--issue)">${iss}</b> issue${iss === 1 ? '' : 's'}` : ''}${s.mapId ? '' : ' · no plan'}</span>
+        <span class="scount"><b>${st.length}</b> pin${st.length === 1 ? '' : 's'} · <b>${ph}</b> photo${ph === 1 ? '' : 's'}${iss ? ` · <b style="color:var(--issue)">${iss}</b> issue${iss === 1 ? '' : 's'}` : ''}${s.mapId ? '' : ' · no plan'}</span>
         ${badges.length ? `<span class="badges">${badges.join('')}</span>` : ''}</button>`;
     }).join('');
     L.querySelectorAll('.scard').forEach(b => (b.onclick = () => { if (cardHeld()) return; if (CM.card) return closeCardMenu(); openSurvey(b.dataset.id); }));
@@ -217,7 +217,7 @@ async function renderList() {
     return `<button class="scard" data-id="${m.id}">
       <span class="sname">${esc(m.name || 'Untitled survey')}</span>
       <span class="smeta">Shared by ${esc(m.owner || 'a teammate')}${m.updatedAt ? ' · ' + esc(fmtDate(new Date(m.updatedAt).toISOString(), false)) : ''}</span>
-      <span class="scount">${n != null ? `<b>${n}</b> stops · <b>${ph || 0}</b> photos` : ''}</span>
+      <span class="scount">${n != null ? `<b>${n}</b> pin${n === 1 ? '' : 's'} · <b>${ph || 0}</b> photo${ph === 1 ? '' : 's'}` : ''}</span>
       <span class="badges">${c ? '<span class="badge">On this device</span>' : '<span class="badge wait">Tap to download</span>'}</span></button>`;
   }).join('');
   T.querySelectorAll('.scard').forEach(b => (b.onclick = () => openTeam(b.dataset.id)));
@@ -281,11 +281,11 @@ async function openSurvey(id) {
   twoTap($('delSurvey'), ro ? 'Remove from this device' : 'Delete survey', ro ? 'Tap again to remove' : 'Tap again to delete for good', deleteSurveyAction);
   $('delHint').textContent = ro ? 'It stays available to the team. Open it from Team surveys to download it again.'
     : S.cur.remote ? 'Deleting removes the survey from all your devices and your account for good. Build and share the report first.'
-    : 'Deleting removes the plan, stops and photos from this device for good. Build and share the report first.';
+    : 'Deleting removes the plan, pins and photos from this device for good. Build and share the report first.';
   $('mapPanel').dataset.mode = ''; $('settings').open = false; S.fileMode = 'add'; S.sheetKey = '';
   show('survey'); renderSurvey(true);
 }
-/* ---- Long press (or right-click) a survey on the start screen: a menu to open it, build its report, share it,
+/* ---- Long press (or right-click) a survey on the start screen: a menu to open it, share its report,
    or jump to its options. The card lifts, everything behind blurs, and a tap anywhere else closes it. ---- */
 const CM = { t: 0, card: null, until: 0 };
 const cardHeld = () => Date.now() < CM.until;
@@ -315,7 +315,7 @@ function openCardMenu(c) {
   CM.card = c; CM.lifting = true; CM.until = Date.now() + 600; // the finger lifting must not also open the survey
   if (navigator.vibrate) try { navigator.vibrate(10); } catch (_) {}
   $('cardMenuName').textContent = c.querySelector('.sname')?.textContent || 'Survey';
-  menu.querySelector('[data-act=report]').disabled = !+c.dataset.stops;
+  menu.querySelector('[data-act=share]').disabled = !+c.dataset.stops; // nothing to report yet
   c.classList.add('held'); appear($('cardScrim')); appear(menu);
   /* Under the card if it fits, else above it; always inside the screen. */
   const r = c.getBoundingClientRect(), m = menu.getBoundingClientRect(), pad = 12;
@@ -333,8 +333,7 @@ function closeCardMenu(refocus) {
 }
 async function cardAction(id, act) {
   await openSurvey(id); if (!S.cur || S.cur.id !== id) return;
-  if (act === 'report') { if (S.stops.length) $('reportBtn').click(); }
-  else if (act === 'share') $('exportBtn').click();
+  if (act === 'share') { if (S.stops.length) $('reportBtn').click(); }   // builds the PDF, then offers Share / Save
   else if (act === 'options') {
     $('settings').open = true;
     requestAnimationFrame(() => $('settings').scrollIntoView({ behavior: calm() ? 'auto' : 'smooth', block: 'start' }));
@@ -387,7 +386,7 @@ $('backBtn').onclick = showList;
 function renderSurvey(full) {
   const s = S.cur; if (!s) return;
   if (full || document.activeElement !== $('svName')) $('svName').value = s.name || '';
-  $('cStops').textContent = S.stops.length;
+  $('cStops').textContent = S.stops.length; $('cStopsLbl').textContent = S.stops.length === 1 ? 'pin' : 'pins';
   $('cPhotos').textContent = S.stops.reduce((a, p) => a + (p.photos?.length || 0), 0);
   $('svSurveyor').textContent = s.surveyor ? 'Surveyor: ' + s.surveyor : '';
   renderIssueCount();
@@ -396,7 +395,7 @@ function renderSurvey(full) {
   $('surveyView').classList.toggle('split', hasMap);
   document.body.classList.toggle('split-on', hasMap);
   const mv = movingStop();
-  $('addBtn').textContent = mv ? `Cancel moving stop ${mv.n}` : hasMap ? (S.armed ? 'Tap the plan… (cancel)' : '+ Drop pin') : '+ New stop';
+  $('addBtn').textContent = mv ? `Cancel moving pin ${mv.n}` : hasMap ? (S.armed ? 'Tap the plan… (cancel)' : '+ Drop pin') : '+ New pin';
   $('addBtn').classList.toggle('armed', S.armed || !!mv);
   $('addBtn').classList.toggle('primary', !S.armed && !mv);
   $('reportBtn').disabled = !S.stops.length;
@@ -454,7 +453,7 @@ function renderMap() {
   inner.classList.toggle('armed', S.armed || !!mv);
   $('zLbl').textContent = (Math.round(S.zoom * 10) / 10) + '×';
   const h = $('mapHint');
-  h.textContent = mv ? `Tap or hold the new spot for stop ${mv.n}.${s.sheets.length > 1 ? ' Switch sheets above to move it to another sheet.' : ''}` : S.armed ? 'Tap where you are standing, or hold to place precisely.' : (s.readonly ? 'Tap a pin to open it.' : 'Tap a pin to open it. Hold a pin to drag it.');
+  h.textContent = mv ? `Tap or hold the new spot for pin ${mv.n}.${s.sheets.length > 1 ? ' Switch sheets above to move it to another sheet.' : ''}` : S.armed ? 'Tap where you are standing, or hold to place precisely.' : (s.readonly ? 'Tap a pin to open it.' : 'Tap a pin to open it. Hold a pin to drag it.');
   h.classList.toggle('live', S.armed || !!mv);
   if (G.st && G.st.on) cancelPinDrag(); // the pins are about to be rebuilt under the finger
   inner.querySelectorAll('.pin, .pinshadow').forEach(n => n.remove());
@@ -465,7 +464,7 @@ function renderMap() {
     b.dataset.id = p.id;
     if (S.land && S.land.id === p.id) { b.classList.add(S.land.kind); b.addEventListener('animationend', () => b.classList.remove('drop', 'land'), { once: true }); S.land = null; }
     b.style.left = (p.x * 100) + '%'; b.style.top = (p.y * 100) + '%';
-    b.setAttribute('aria-label', 'Stop ' + p.n + (p.issue ? ' (issue)' : ''));
+    b.setAttribute('aria-label', 'Pin ' + p.n + (p.issue ? ' (issue)' : ''));
     b.innerHTML = `<span>${p.n}</span><i></i>`;
     b.onclick = (e) => { e.stopPropagation(); if (!S.armed && !S.moving && !justPinched() && !pinDragged()) openStop(p.id); };
     inner.appendChild(b);
@@ -708,7 +707,7 @@ async function relocateStop(id, x, y, el) {
   if (Math.abs(p.x - x) < 0.001 && Math.abs(p.y - y) < 0.001) { el.classList.remove('lifted'); el.style.left = (p.x * 100) + '%'; el.style.top = (p.y * 100) + '%'; return; }
   const old = { x: p.x, y: p.y };
   p.x = x; p.y = y; S.land = { id, kind: 'land' }; renderSurvey();
-  try { await saveStop(p); toast(`Stop ${p.n} moved`, 1800); }
+  try { await saveStop(p); toast(`Pin ${p.n} moved`, 1800); }
   catch (_) { Object.assign(p, old); renderSurvey(); }           // not saved (saveStop showed why): put it back
 }
 /* Move pin: the stop keeps all its data; only its spot (and sheet) changes. */
@@ -725,7 +724,7 @@ async function finishMove(x, y, kind = 'drop') {
   if (!p) { renderSurvey(); return; }
   const was = p.x == null, old = { x: p.x, y: p.y, sheetId: p.sheetId };
   p.x = x; p.y = y; p.sheetId = S.cur.sheetId; S.land = { id: p.id, kind };
-  try { await saveStop(p); await touch(); toast(`Stop ${p.n} ${was ? 'placed on the plan' : 'moved'}`); }
+  try { await saveStop(p); await touch(); toast(`Pin ${p.n} ${was ? 'placed on the plan' : 'moved'}`); }
   catch (_) { Object.assign(p, old); } // not saved (saveStop showed why): keep the pin where it was
   renderSurvey();
 }
@@ -741,7 +740,7 @@ $('addBtn').onclick = () => {
 function renderStops() {
   const L = $('stopList');
   if (!S.stops.length) {
-    L.innerHTML = `<div class="listempty">No stops yet. ${S.cur.mapId ? 'Tap <b>Drop pin</b>, then tap your spot on the plan.' : (S.cur.noMap ? 'Tap <b>New stop</b> each time you reach a new location.' : 'Load the plan above, or walk without one.')}</div>`;
+    L.innerHTML = `<div class="listempty">No pins yet. ${S.cur.mapId ? 'Tap <b>Drop pin</b>, then tap your spot on the plan.' : (S.cur.noMap ? 'Tap <b>New pin</b> each time you reach a new location.' : 'Load the plan above, or walk without one.')}</div>`;
     return;
   }
   L.innerHTML = S.stops.map(p => {
@@ -751,7 +750,7 @@ function renderStops() {
       ${hasDims(p) ? `<span class="dim">${esc(dimsText(p))}</span>` : ''}
       ${p.note ? `<span class="note">${esc(p.note)}</span>` : ''}
       ${ph.length ? `<span class="thumbs">${ph.slice(0, 8).map(id => `<img data-blob="${id}" alt="">`).join('')}</span>` : ''}
-      <span class="sf"><span>${esc(fmtDate(p.createdAt))}</span><span>${ph.length} photo${ph.length === 1 ? '' : 's'}</span>${p.x == null && S.cur.mapId ? '<span>no pin</span>' : ''}${S.cur.sheets.length > 1 && sheetById(p.sheetId) ? `<span>${esc(sheetById(p.sheetId).name)}</span>` : ''}</span>
+      <span class="sf"><span>${esc(fmtDate(p.createdAt))}</span><span>${ph.length} photo${ph.length === 1 ? '' : 's'}</span>${p.x == null && S.cur.mapId ? '<span>not on the plan</span>' : ''}${S.cur.sheets.length > 1 && sheetById(p.sheetId) ? `<span>${esc(sheetById(p.sheetId).name)}</span>` : ''}</span>
     </span></button>`;
   }).join('');
   L.querySelectorAll('.stop').forEach(b => (b.onclick = () => openStop(b.dataset.id)));
@@ -908,7 +907,7 @@ function renderGps(p) {
 }
 function renderSheet(full) {
   const p = sel(); if (!p) { $('sheet').hidden = true; document.body.classList.remove('editing'); return; }
-  $('sNum').textContent = 'Stop ' + p.n;
+  $('sNum').textContent = 'Pin ' + p.n;
   $('sWhen').textContent = fmtDate(p.createdAt);
   if (full || document.activeElement !== $('sZone')) $('sZone').value = p.zone || '';
   if (full || document.activeElement !== $('sNote')) $('sNote').value = p.note || '';
@@ -970,13 +969,13 @@ $('sIssue').onchange = async () => {
 };
 
 $('sMove').onclick = startMove;
-twoTap($('sDel'), 'Delete stop', 'Tap again to delete', async () => {
+twoTap($('sDel'), 'Delete pin', 'Tap again to delete', async () => {
   const p = sel(); if (!p) return;
   try {
     for (const id of (p.photos || [])) { await idb.del('blobs', id); dropURL(id); }
     await idb.del('stops', p.id);
     S.stops = S.stops.filter(x => x.id !== p.id);
-    closeSheet(); await touch(); renderSurvey(); toast('Stop ' + p.n + ' deleted');
+    closeSheet(); await touch(); renderSurvey(); toast('Pin ' + p.n + ' deleted');
   } catch (e) { toast('Could not delete: ' + (e.message || e)); }
 });
 
@@ -994,7 +993,7 @@ async function addPhotos(files) {
         id = await putBlob(blob);
         /* Always add to the stop's latest version (it may have been edited, or the survey closed and reopened) */
         cur = (S.cur && S.cur.id === s.id && S.stops.find(x => x.id === p.id)) || await idb.get('stops', p.id);
-        if (!cur) throw new Error('The stop was deleted before the photo was saved.');
+        if (!cur) throw new Error('The pin was deleted before the photo was saved.');
         cur.photos = [...(cur.photos || []), id];
         await saveStop(cur); ok++;
       } catch (e) {
@@ -1031,7 +1030,7 @@ function openLightbox(i) {
   $('lbMarks').innerHTML = '';
   appear($('lb'));
   blobURL(p.photos[i]).then(u => { const im = $('lbImg'); if (im.getAttribute('src') !== u) im.src = u; else lbFit(); });
-  $('lbCap').textContent = `Stop ${p.n} · photo ${i + 1} of ${p.photos.length}`;
+  $('lbCap').textContent = `Pin ${p.n} · photo ${i + 1} of ${p.photos.length}`;
   $('lbName').value = photoName(p, p.photos[i]);
 }
 /* ---- Photo names: stored per photo id on the stop ---- */
@@ -1544,7 +1543,7 @@ async function buildReport(progress) {
   let tl = doc.splitTextToSize(s.name || 'Untitled survey', CW - 36);
   if (tl.length > 1) { doc.setFontSize(19); tl = clip(s.name, CW - 36, 2); } // two lines: smaller and higher, clear of the meta row
   doc.text(tl, M + 18, y + (tl.length > 1 ? 47 : 52));
-  const meta = [['Surveyor', s.surveyor || '—'], ['Date', fmtDate(s.createdAt, false)], ['Stops', String(stops.length)], ['Photos', String(totalPhotos)], ['Issues', String(issues.length)]];
+  const meta = [['Surveyor', s.surveyor || '—'], ['Date', fmtDate(s.createdAt, false)], ['Pins', String(stops.length)], ['Photos', String(totalPhotos)], ['Issues', String(issues.length)]];
   let mx = M + 18; doc.setFontSize(9);
   for (const [k, v] of meta) {
     font('normal'); doc.setTextColor(170, 170, 170); doc.text(k.toUpperCase(), mx, y + 88, { charSpace: 0.6 });
@@ -1576,7 +1575,7 @@ async function buildReport(progress) {
       doc.setDrawColor(...DIV); doc.setLineWidth(0.75); doc.rect(x, y, w, h);
       y += h + 12;
       font('italic'); doc.setFontSize(8.5); doc.setTextColor(...MID);
-      const cap = (multi ? `Stops on this sheet: ${pins.map(p => p.n).join(', ')}. ` : 'Numbered pins mark where each stop was documented. ') + (pins.some(p => p.issue) ? 'Red pins are issues.' : '');
+      const cap = (multi ? `Pins on this sheet: ${pins.map(p => p.n).join(', ')}. ` : 'Numbered pins mark where each note and photo was taken. ') + (pins.some(p => p.issue) ? 'Red pins are issues.' : '');
       doc.text(doc.splitTextToSize(cap, CW), M, y + 4);
       y += 18;
     }
@@ -1612,14 +1611,14 @@ async function buildReport(progress) {
       if (dl.length) { doc.setTextColor(...MID); for (const l of dl) { doc.text(l, M + 38, y); y += 13; } doc.setTextColor(...BLACK); }
       for (const l of nl) { doc.text(l, M + 38, y); y += 13; }
       doc.setFontSize(8.5); doc.setTextColor(...MID);
-      doc.text(`Stop ${p.n}${multi && sheetName(p.sheetId) ? ' · ' + sheetName(p.sheetId) : ''} · ${p.photos?.length || 0} photo${(p.photos?.length || 0) === 1 ? '' : 's'} · details below`, M + 38, y); 
+      doc.text(`Pin ${p.n}${multi && sheetName(p.sheetId) ? ' · ' + sheetName(p.sheetId) : ''} · ${p.photos?.length || 0} photo${(p.photos?.length || 0) === 1 ? '' : 's'} · details below`, M + 38, y); 
       y = Math.max(y, top + h) + 8;
     }
     y += 16;
   }
 
   // Summary table
-  sectionHead('Stop summary');
+  sectionHead('Pin summary');
   const anyDims = stops.some(hasDims);
   const cols = [{ t: '#', w: 30 }, { t: 'Location', w: 0 }];
   if (multi) cols.push({ t: 'Sheet', w: 80 });
@@ -1669,19 +1668,19 @@ async function buildReport(progress) {
   // Stops with photos always start on a fresh page, so a stop's title never sits apart from its photos
   const hasPhotos = p => (p.photos?.length || 0) > 0;
   if (stops.length && hasPhotos(stops[0]) && y > CT) { doc.addPage(); y = CT; }
-  sectionHead('Stop details');
+  sectionHead('Pin details');
   const detailsTop = y;
   let done = 0;
   for (const p of stops) {
     if (hasPhotos(p) && y > detailsTop && y > CT) { doc.addPage(); y = CT; }
     const shp = p.x != null ? sheets.find(x => x.id === p.sheetId) : null;
     let snip = null;
-    if (shp) { progress(`Adding plan detail for stop ${p.n}…`); try { snip = await planSnip(shp, p, stops.filter(q => q.sheetId === shp.id && q.x != null)); } catch (_) {} }
+    if (shp) { progress(`Adding plan detail for pin ${p.n}…`); try { snip = await planSnip(shp, p, stops.filter(q => q.sheetId === shp.id && q.x != null)); } catch (_) {} }
     ensure(snip ? 54 + 210 * snip.h / snip.w + 18 : 70);
     doc.setFillColor(...(p.issue ? RED_SOFT : LO)); doc.rect(M, y, CW, 28, 'F');
     doc.setDrawColor(...(p.issue ? RED : BLACK)); doc.setLineWidth(p.issue ? 2.5 : 1.5); doc.line(M, y, M + CW, y);
     font('bold'); doc.setFontSize(11.5); doc.setTextColor(...BLACK);
-    doc.text(doc.splitTextToSize(`Stop ${p.n} — ${p.zone || 'No location named'}`, p.issue ? CW - 180 : CW - 130)[0], M + 10, y + 18);
+    doc.text(doc.splitTextToSize(`Pin ${p.n} — ${p.zone || 'No location named'}`, p.issue ? CW - 180 : CW - 130)[0], M + 10, y + 18);
     font('normal'); doc.setFontSize(8.5); doc.setTextColor(...MID);
     doc.text(fmtDate(p.createdAt), M + CW - 10, y + 18, { align: 'right' });
     if (p.issue) {
@@ -1965,7 +1964,7 @@ async function runImport(mode) {
   S.importing = true; toast('Importing the survey…', 60000);
   try {
     const s = await importSurvey(job.parsed, job.buf, mode);
-    toast(`Imported “${s.name || 'Untitled survey'}”: ${job.parsed.h.stops.length} stops, ${job.parsed.h.stops.reduce((a, p) => a + (p.photos?.length || 0), 0)} photos.`, 4000);
+    toast(`Imported “${s.name || 'Untitled survey'}”: ${job.parsed.h.stops.length} pins, ${job.parsed.h.stops.reduce((a, p) => a + (p.photos?.length || 0), 0)} photos.`, 4000);
     await renderList();
   } catch (e) { toast(storageMsg(e).replace('Could not save', 'Could not import'), 6000); }
   finally { S.importing = false; setTimeout(applyUpdate, 300); }

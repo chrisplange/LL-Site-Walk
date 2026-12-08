@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>LikeNew</title>
-<meta name="description" content="Offline site survey tool: pin stops on a plan, add photos and notes, share a PDF report.">
+<meta name="description" content="Offline site survey tool: drop pins on a plan, add photos and notes, share a PDF report.">
 <meta name="theme-color" content="#e9e6e2">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -552,7 +552,7 @@ body.editing{overflow:hidden}
       </label>
       <div class="choice" role="radiogroup" aria-label="Site plan">
         <label><input type="radio" name="nsMode" id="nsModePlan" value="plan" checked><span><b>I have a plan</b><small>Load a PDF or image and drop pins on it.</small></span></label>
-        <label><input type="radio" name="nsMode" id="nsModeNoPlan" value="noplan"><span><b>No plan</b><small>Add stops one after another and name each location as you go.</small></span></label>
+        <label><input type="radio" name="nsMode" id="nsModeNoPlan" value="noplan"><span><b>No plan</b><small>Add pins one after another and name each location as you go.</small></span></label>
       </div>
       <div class="row"><button class="btn primary" type="submit">Create survey</button><button class="btn" type="button" id="nsCancel">Cancel</button></div>
     </form>
@@ -579,7 +579,7 @@ body.editing{overflow:hidden}
     <div class="shead"><div class="stitle">
       <div class="banner" id="roBanner" hidden></div>
       <input id="svName" aria-label="Survey name" maxlength="90" placeholder="Name this survey">
-      <div class="meta"><span><b id="cStops">0</b> stops</span><span><b id="cPhotos">0</b> photos</span><span id="cIssuesWrap" hidden><b id="cIssues" style="color:var(--issue)">0</b><span id="cIssuesLbl"> issues</span></span><span id="svSurveyor"></span></div>
+      <div class="meta"><span><b id="cStops">0</b> <span id="cStopsLbl">pins</span></span><span><b id="cPhotos">0</b> photos</span><span id="cIssuesWrap" hidden><b id="cIssues" style="color:var(--issue)">0</b><span id="cIssuesLbl"> issues</span></span><span id="svSurveyor"></span></div>
     </div>
     <div class="row">
       <span class="spacer"></span>
@@ -590,7 +590,7 @@ body.editing{overflow:hidden}
       <div class="actionbar" id="actionBar"><div class="in"><button class="btn primary" id="addBtn">+ Drop pin</button></div></div>
     </div>
     <div class="rightcol">
-    <h2 class="sec">Stops <span style="font-weight:400;letter-spacing:0;text-transform:none">in walk order</span></h2>
+    <h2 class="sec">Pins <span style="font-weight:400;letter-spacing:0;text-transform:none">in walk order</span></h2>
     <div class="stops" id="stopList"></div>
     <details class="settings" id="settings">
       <summary>Survey settings</summary>
@@ -604,7 +604,7 @@ body.editing{overflow:hidden}
         <label class="fl">Surveyor
           <input class="field" id="setSurveyor" maxlength="60" placeholder="Your name">
         </label>
-        <label class="check"><input type="checkbox" id="setGps"> Record GPS with each new stop</label>
+        <label class="check"><input type="checkbox" id="setGps"> Record GPS with each new pin</label>
         <div class="shset" id="sheetSettings" hidden></div>
         <div class="row"><button class="btn" id="replaceMap">Replace this sheet</button></div>
         <p class="sub" id="replaceHint">Only for a cleaner copy of the same drawing. Pins stay where they are.</p>
@@ -625,17 +625,17 @@ body.editing{overflow:hidden}
 <input type="file" id="libFile" accept="image/*" multiple hidden>
 
 <!-- stop editor -->
-<div class="sheet" id="sheet" hidden role="dialog" aria-label="Stop details">
+<div class="sheet" id="sheet" hidden role="dialog" aria-label="Pin details">
   <div class="in">
     <div class="top">
-      <span class="n" id="sNum">Stop 1</span>
+      <span class="n" id="sNum">Pin 1</span>
       <span class="when" id="sWhen"></span>
       <button class="btn" id="sClose">Done</button>
     </div>
     <div class="row photorow">
       <button class="btn primary" id="sCam">Take photo</button>
       <button class="btn" id="sLib">Add from library</button>
-      <label class="issuebox" id="sIssueBox"><input type="checkbox" id="sIssue" aria-label="Flag this stop as an issue"><b>Issue</b></label>
+      <label class="issuebox" id="sIssueBox"><input type="checkbox" id="sIssue" aria-label="Flag this pin as an issue"><b>Issue</b></label>
     </div>
     <div class="status" id="sStatus"></div>
     <div class="photos" id="sPhotos"></div>
@@ -662,7 +662,7 @@ body.editing{overflow:hidden}
     <div class="row">
       <button class="btn" id="sMove" hidden>Move pin</button>
       <span class="spacer"></span>
-      <button class="btn danger" id="sDel">Delete stop</button>
+      <button class="btn danger" id="sDel">Delete pin</button>
     </div>
   </div>
 </div>
@@ -670,8 +670,7 @@ body.editing{overflow:hidden}
 <div class="menu cardmenu" id="cardMenu" role="menu" aria-label="Survey actions" hidden>
   <div class="menuhead" id="cardMenuName"></div>
   <button role="menuitem" data-act="open">Open<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6"/></svg></button>
-  <button role="menuitem" data-act="report">Build report<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6"/></svg></button>
-  <button role="menuitem" data-act="share">Share survey<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5M5 12v8h14v-8"/></svg></button>
+  <button role="menuitem" data-act="share">Share<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5M5 12v8h14v-8"/></svg></button>
   <button role="menuitem" data-act="options">Survey options<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8M16 5v4M10 15v4"/></svg></button>
 </div>
 <div class="cardscrim" id="cardScrim" hidden></div>
