@@ -1,6 +1,6 @@
-/* Observer service worker: caches the whole app so it opens with no signal.
+/* LikeNew service worker: caches the whole app so it opens with no signal.
    To ship an update, change VERSION; phones pick it up the next time they open the app online. */
-const VERSION = 'observer-2.6.5';
+const VERSION = 'likenew-1.0.0';
 const ASSETS = [
   './', './index.html', './app.js', './manifest.webmanifest',
   './vendor/pdf.min.js', './vendor/pdf.worker.min.js', './vendor/jspdf.umd.min.js', './vendor/pdf-lib.min.js',

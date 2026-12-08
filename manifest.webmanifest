@@ -1,7 +1,7 @@
 {
-  "name": "Observer",
-  "short_name": "Observer",
-  "description": "Offline site survey by Lumber & Light: pin stops on a plan, add photos and notes, share a PDF report.",
+  "name": "LikeNew",
+  "short_name": "LikeNew",
+  "description": "Offline site survey: pin stops on a plan, add photos and notes, share a PDF report.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

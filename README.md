@@ -1,4 +1,4 @@
-# Observer — offline site survey app
+# LikeNew — offline site survey app
 
 By Lumber & Light.
 
@@ -66,7 +66,7 @@ Hosted anywhere else (GitHub Pages, Netlify), the app works on the device only, 
 
 1. On the device that has the survey, open it and go to **Survey settings → Export survey file**. This packs the plan sheets, stops, photos, arrows, dimensions and notes into one `.sitewalk` file.
 2. Tap **Share…** and AirDrop it, save it to Files, or email it. (**Save / open** saves it without the share sheet.)
-3. On the other device, open Observer, tap **Import** on the Surveys screen and pick the file.
+3. On the other device, open LikeNew, tap **Import** on the Surveys screen and pick the file.
    - If that survey isn't on the device yet, it's added.
    - If it is, you choose **Replace** (the file overwrites the copy on this device) or **Keep both** (the file comes in as "… (copy)").
 

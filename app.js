@@ -1,19 +1,21 @@
 'use strict';
-/* Observer — offline site survey app (Lumber & Light).
+/* LikeNew — offline site survey app (built by Lumber & Light on the Observer base).
    Everything is saved on the device first (IndexedDB), so it works with no signal. When the app is hosted with
    its sync server (_worker.js on Cloudflare), surveys also sync to the signed-in person's account. */
 
-const APP_VERSION = '2.6.5';
+const APP_VERSION = '1.0.0';
 /* Report header/footer text. Set `site` to a web address to show it in the footer. */
-const BRAND = { name: 'Observer', tagline: 'Site survey report', site: '', logo: 'brand/ll-logo.svg' };
+const BRAND = { name: 'LikeNew', tagline: 'Site survey report', site: '', logo: 'brand/ll-logo.svg' };
 
 /* ---------------- helpers ---------------- */
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
+/* Settings and the database are namespaced so this build never shares data with Observer on the same domain */
+const LS_NS = 'likenew.';
 const ls = {
-  get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch (_) { return d; } },
-  set(k, v) { try { localStorage.setItem(k, v); } catch (_) {} }
+  get(k, d) { try { const v = localStorage.getItem(LS_NS + k); return v == null ? d : v; } catch (_) { return d; } },
+  set(k, v) { try { localStorage.setItem(LS_NS + k, v); } catch (_) {} }
 };
 function fmtDate(iso, withTime = true) {
   if (!iso) return '';
@@ -92,7 +94,7 @@ let dbp = null;
 function openDB() {
   if (dbp) return dbp;
   dbp = new Promise((res, rej) => {
-    const r = indexedDB.open('sitewalk', 1);
+    const r = indexedDB.open('likenew', 1);
     r.onupgradeneeded = () => {
       const d = r.result;
       if (!d.objectStoreNames.contains('surveys')) d.createObjectStore('surveys', { keyPath: 'id' });
@@ -295,13 +297,13 @@ $('backBtn').onclick = showList;
 /* Settings gear: Appearance menu (Linen / Dark / Automatic) */
 (() => {
   const btn = $('gearBtn'), menu = $('gearMenu'), items = [...menu.querySelectorAll('[data-theme-opt]')];
-  const mark = () => { const t = window.observerTheme ? window.observerTheme.get() : 'linen'; items.forEach(b => b.setAttribute('aria-checked', String(b.dataset.themeOpt === t))); };
+  const mark = () => { const t = window.appTheme ? window.appTheme.get() : 'linen'; items.forEach(b => b.setAttribute('aria-checked', String(b.dataset.themeOpt === t))); };
   const open = on => {
     menu.hidden = !on; btn.setAttribute('aria-expanded', String(on));
     if (on) { mark(); (items.find(b => b.getAttribute('aria-checked') === 'true') || items[0]).focus(); }
   };
   btn.onclick = e => { e.stopPropagation(); open(menu.hidden); };
-  items.forEach(b => b.onclick = () => { if (window.observerTheme) window.observerTheme.set(b.dataset.themeOpt); mark(); setTimeout(() => { open(false); btn.focus(); }, 160); });
+  items.forEach(b => b.onclick = () => { if (window.appTheme) window.appTheme.set(b.dataset.themeOpt); mark(); setTimeout(() => { open(false); btn.focus(); }, 160); });
   document.addEventListener('click', e => { if (!menu.hidden && !menu.contains(e.target) && e.target !== btn) open(false); });
   document.addEventListener('keydown', e => {
     if (menu.hidden) return;
@@ -1595,7 +1597,7 @@ const readyList = () => (Array.isArray(readyFile) ? readyFile : readyFile ? [rea
 $('readyShare').onclick = async () => {
   const files = readyList(); if (!files.length) return;
   try {
-    await navigator.share({ files, title: files.length > 1 ? 'Observer surveys' : (S.cur?.name || 'Site survey') });
+    await navigator.share({ files, title: files.length > 1 ? 'LikeNew surveys' : (S.cur?.name || 'Site survey') });
     if (EXALL.ids.length > EXALL.i) { $('readyShare').hidden = true; $('readyInfo').textContent = 'Saved. Tap Next batch for the rest.'; }
     else { $('ready').hidden = true; if (EXALL.ids.length) { toast('All surveys exported.', 3000); EXALL.ids = []; } }
   } catch (e) { if (e.name !== 'AbortError') toast('Sharing did not work here. Use Save / open instead.'); }
@@ -1680,13 +1682,13 @@ $('exportBtn').onclick = async () => {
 };
 
 function parseSurveyFile(buf) {
-  const bad = new Error('That is not an Observer survey file.');
+  const bad = new Error('That is not a LikeNew survey file.');
   if (buf.byteLength < 10 || new TextDecoder().decode(new Uint8Array(buf, 0, 6)) !== SW_MAGIC) throw bad;
   const hl = new DataView(buf, 6, 4).getUint32(0, true);
   if (10 + hl > buf.byteLength) throw bad;
   let h; try { h = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 10, hl))); } catch (_) { throw bad; }
   if (h.app !== 'sitewalk' || !h.survey?.id || !Array.isArray(h.stops) || !Array.isArray(h.blobs)) throw bad;
-  if (h.format > 1) throw new Error('This file came from a newer version of Observer. Update the app on this device (open it with a signal), then import again.');
+  if (h.format > 1) throw new Error('This file came from a newer version of LikeNew. Update the app on this device (open it with a signal), then import again.');
   return { h, start: 10 + hl };
 }
 /* mode: 'new' (not on this device yet), 'replace' (overwrite the copy here), 'copy' (keep both) */
@@ -2027,9 +2029,9 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 let swReady = false, swFailed = !('serviceWorker' in navigator), swStalled = false;
 setTimeout(() => { swStalled = true; renderNet(); }, 20000);
 const NET_INFO = {
-  ready: 'Ready. Observer works with no signal and saves everything on this device.',
-  setup: 'Saving Observer for offline use. Keep it open with a signal for a moment.',
-  fail: 'Not ready for offline use yet. Open Observer with a signal and keep it open for a moment. Surveys still save on this device.'
+  ready: 'Ready. LikeNew works with no signal and saves everything on this device.',
+  setup: 'Saving LikeNew for offline use. Keep it open with a signal for a moment.',
+  fail: 'Not ready for offline use yet. Open LikeNew with a signal and keep it open for a moment. Surveys still save on this device.'
 };
 const netState = () => swReady ? 'ready' : (swFailed || !navigator.onLine || swStalled) ? 'fail' : 'setup';
 function renderNet() {
@@ -2056,7 +2058,7 @@ function renderInstall() {
   const b = $('installBanner');
   if (isStandalone() || ls.get('installDismissed', '') === '1') { b.hidden = true; return; }
   if (isIOS()) { $('installText').innerHTML = 'To install, tap <b>Share</b> in Safari, then <b>Add to Home Screen</b>.'; b.hidden = false; }
-  else if (deferredPrompt) { $('installText').textContent = 'Install Observer so it opens without a signal.'; $('installGo').hidden = false; b.hidden = false; }
+  else if (deferredPrompt) { $('installText').textContent = 'Install LikeNew so it opens without a signal.'; $('installGo').hidden = false; b.hidden = false; }
 }
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredPrompt = e; renderInstall(); });
 $('installGo').onclick = async () => { if (!deferredPrompt) return; deferredPrompt.prompt(); await deferredPrompt.userChoice.catch(() => {}); deferredPrompt = null; $('installBanner').hidden = true; };
