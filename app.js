@@ -3,7 +3,7 @@
    Everything is saved on the device first (IndexedDB), so it works with no signal. When the app is hosted with
    its sync server (_worker.js on Cloudflare), surveys also sync to the signed-in person's account. */
 
-const APP_VERSION = '2.5.0';
+const APP_VERSION = '2.6.0';
 /* Report header/footer text. Set `site` to a web address to show it in the footer. */
 const BRAND = { name: 'Observer', tagline: 'Site survey report', site: '', logo: 'brand/ll-logo.svg' };
 
@@ -169,7 +169,7 @@ async function renderList() {
   const allStops = await idb.all('stops');
   const L = $('surveyList'), sync = !!SYNC.available;
   if (!S.surveys.length) {
-    L.innerHTML = `<div class="emptycard"><h3>No surveys yet</h3><p>Tap <b>New survey</b>, load the site plan, then drop a pin at each stop on your walk. Photos and notes save on this phone as you go, with or without a signal${sync ? ', and sync to your account when there is one' : ''}. When you're done, build the PDF report and share it with the team.${sync ? '' : ' To open a survey from another device, tap <b>Import</b>.'}</p></div>`;
+    L.innerHTML = `<div class="emptycard"><h3>No surveys yet</h3><p>Tap <b>New survey</b>, load a plan and drop a pin at each stop. Everything saves on this phone${sync ? ' and syncs when there’s a signal' : ''}. When you’re done, build the report and share it.</p></div>`;
   } else {
     L.innerHTML = S.surveys.map(s => {
       const st = allStops.filter(p => p.surveyId === s.id);
@@ -1519,7 +1519,7 @@ async function buildReport(progress) {
 let readyFile = null;
 $('reportBtn').onclick = async () => {
   flushSaves();
-  const btn = $('reportBtn'); btn.disabled = true; const label = 'Build report (PDF)';
+  const btn = $('reportBtn'); btn.disabled = true; const label = 'Build report';
   try {
     const blob = await whileBusy(() => buildReport(t => (btn.textContent = t)));
     const date = new Date().toISOString().slice(0, 10);
@@ -1528,7 +1528,7 @@ $('reportBtn').onclick = async () => {
     EXALL.ids = []; $('readyNext').hidden = true; $('readySave').hidden = false;
     $('readyTitle').textContent = 'Report ready';
     const mb = blob.size / 1048576;
-    $('readyInfo').textContent = `${readyFile.name} · ${mb < 1 ? Math.round(blob.size / 1024) + ' KB' : mb.toFixed(1) + ' MB'}. Share it to Mail, Teams, Files or AirDrop. If you are offline, save it now and send it later.`;
+    $('readyInfo').textContent = `${readyFile.name} · ${mb < 1 ? Math.round(blob.size / 1024) + ' KB' : mb.toFixed(1) + ' MB'}. Share it, or save it now and send it later.`;
     $('readyShare').hidden = !(navigator.canShare && navigator.canShare({ files: [readyFile] }));
     $('ready').hidden = false;
   } catch (e) { toast('Could not build the report: ' + (e.message || e), 5000); }
@@ -1615,7 +1615,7 @@ $('exportBtn').onclick = async () => {
     EXALL.ids = []; $('readyNext').hidden = true; $('readySave').hidden = false;
     const mb = readyFile.size / 1048576;
     $('readyTitle').textContent = 'Survey file ready';
-    $('readyInfo').textContent = `${readyFile.name} · ${mb < 1 ? Math.round(readyFile.size / 1024) + ' KB' : mb.toFixed(1) + ' MB'}. AirDrop it, save it to Files or send it by email, then open Observer on the other device and tap Import on the Surveys screen.`;
+    $('readyInfo').textContent = `${readyFile.name} · ${mb < 1 ? Math.round(readyFile.size / 1024) + ' KB' : mb.toFixed(1) + ' MB'}. Send it to the other device, then tap Import there.`;
     $('readyShare').hidden = !(navigator.canShare && navigator.canShare({ files: [readyFile] }));
     $('ready').hidden = false;
   } catch (e) { toast(storageMsg(e).replace('Could not save', 'Could not export'), 5000); }
@@ -1964,14 +1964,29 @@ window.addEventListener('offline', renderSyncLine);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') scheduleSync(800); });
 
 /* ---------------- connectivity, install, offline ---------------- */
-let swReady = false;
+/* Offline status: quiet when all is well. Green "Ready" once the app is stored for offline use, a grey pulsing dot
+   while the first setup runs, red "Not offline-ready" if setup failed, stalled (20 s online) or there's no signal yet. */
+let swReady = false, swFailed = !('serviceWorker' in navigator), swStalled = false;
+setTimeout(() => { swStalled = true; renderNet(); }, 20000);
+const NET_INFO = {
+  ready: 'Ready. Observer works with no signal and saves everything on this device.',
+  setup: 'Saving Observer for offline use. Keep it open with a signal for a moment.',
+  fail: 'Not ready for offline use yet. Open Observer with a signal and keep it open for a moment. Surveys still save on this device.'
+};
+const netState = () => swReady ? 'ready' : (swFailed || !navigator.onLine || swStalled) ? 'fail' : 'setup';
 function renderNet() {
-  const on = navigator.onLine;
+  const st = netState();
   for (const id of ['netChip', 'netChip2']) {
     const c = $(id);
-    c.textContent = !on ? 'Offline · saving to phone' : (swReady ? 'Ready offline' : 'Setting up offline…');
-    c.classList.toggle('off', !on);
+    c.textContent = st === 'ready' ? 'Ready' : st === 'fail' ? 'Not offline-ready' : '';
+    c.className = 'chip ' + st;
+    c.setAttribute('aria-label', NET_INFO[st]); c.title = NET_INFO[st];
   }
+}
+for (const id of ['netChip', 'netChip2']) {
+  const c = $(id); c.setAttribute('role', 'button'); c.tabIndex = 0;
+  const tell = () => toast(NET_INFO[netState()], 4000);
+  c.onclick = tell; c.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); tell(); } };
 }
 window.addEventListener('online', renderNet);
 window.addEventListener('offline', renderNet);
@@ -1982,8 +1997,8 @@ let deferredPrompt = null;
 function renderInstall() {
   const b = $('installBanner');
   if (isStandalone() || ls.get('installDismissed', '') === '1') { b.hidden = true; return; }
-  if (isIOS()) { $('installText').innerHTML = 'Install this on your phone: tap the <b>Share</b> button in Safari, then <b>Add to Home Screen</b>. Do it while you have a signal.'; b.hidden = false; }
-  else if (deferredPrompt) { $('installText').textContent = 'Install Observer on this device so it opens without a signal.'; $('installGo').hidden = false; b.hidden = false; }
+  if (isIOS()) { $('installText').innerHTML = 'To install, tap <b>Share</b> in Safari, then <b>Add to Home Screen</b>.'; b.hidden = false; }
+  else if (deferredPrompt) { $('installText').textContent = 'Install Observer so it opens without a signal.'; $('installGo').hidden = false; b.hidden = false; }
 }
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredPrompt = e; renderInstall(); });
 $('installGo').onclick = async () => { if (!deferredPrompt) return; deferredPrompt.prompt(); await deferredPrompt.userChoice.catch(() => {}); deferredPrompt = null; $('installBanner').hidden = true; };
@@ -2021,7 +2036,7 @@ if ('serviceWorker' in navigator) {
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
     window.addEventListener('online', check);
     return navigator.serviceWorker.ready;
-  }).then(() => { swReady = true; renderNet(); }).catch(() => { renderNet(); });
+  }).then(() => { swReady = true; renderNet(); }).catch(() => { swFailed = true; renderNet(); });
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     swReady = true; renderNet();
     if (!hadController || S.pendingReload) return; // first install: nothing to reload
