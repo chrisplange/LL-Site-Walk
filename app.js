@@ -1,11 +1,11 @@
 'use strict';
-/* Site Walk — offline site survey app.
+/* Observer — offline site survey app (Lumber & Light).
    Everything is saved on the device first (IndexedDB), so it works with no signal. When the app is hosted with
    its sync server (_worker.js on Cloudflare), surveys also sync to the signed-in person's account. */
 
-const APP_VERSION = '2.4.0';
+const APP_VERSION = '2.5.0';
 /* Report header/footer text. Set `site` to a web address to show it in the footer. */
-const BRAND = { name: 'Site Walk', tagline: 'Survey report', site: '' };
+const BRAND = { name: 'Observer', tagline: 'Site survey report', site: '', logo: 'brand/ll-logo.svg' };
 
 /* ---------------- helpers ---------------- */
 const $ = (id) => document.getElementById(id);
@@ -273,6 +273,8 @@ function switchSheet(id) {
 
 async function showList() { await flushSaves(); closeSheet(); S.moving = null; closeDetailDocs(); clearURLs(); S.cur = null; $('surveyView').classList.remove('split'); document.body.classList.remove('split-on', 'ro'); show('list'); await renderList(); scheduleSync(300); }
 $('backBtn').onclick = showList;
+/* Appearance: Linen / Dark / Automatic (applied by the inline script in index.html) */
+if (window.observerTheme) { const th = $('themeSel'); th.value = window.observerTheme.get(); th.onchange = () => window.observerTheme.set(th.value); }
 
 function renderSurvey(full) {
   const s = S.cur; if (!s) return;
@@ -1131,14 +1133,16 @@ async function reportImage(id, max, drawPins) {
 function drawPin(ctx, px, py, r, p, alpha = 1) {
   ctx.save(); ctx.globalAlpha = alpha;
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.font = `bold ${Math.round(r * 1.05)}px Arial, Helvetica, sans-serif`;
+  ctx.font = `bold ${Math.round(r * 1.0)}px Inter, Helvetica, Arial, sans-serif`;
   const y = py - r * 1.4;
-  ctx.strokeStyle = '#000'; ctx.lineWidth = Math.max(2, r * 0.18);
+  ctx.strokeStyle = '#2B2927'; ctx.lineWidth = Math.max(2, r * 0.16);
   ctx.beginPath(); ctx.moveTo(px, y + r); ctx.lineTo(px, py); ctx.stroke();
   ctx.beginPath(); ctx.arc(px, y, r, 0, Math.PI * 2);
-  ctx.fillStyle = p.issue ? '#E5372B' : '#C6F432'; ctx.fill();
-  ctx.lineWidth = Math.max(2, r * 0.2); ctx.strokeStyle = '#14181B'; ctx.stroke();
-  ctx.fillStyle = p.issue ? '#fff' : '#000'; ctx.fillText(String(p.n), px, y + r * 0.05);
+  ctx.fillStyle = p.issue ? '#B0443B' : '#5C5650'; ctx.fill();
+  ctx.lineWidth = Math.max(2, r * 0.18); ctx.strokeStyle = '#FFFFFF'; ctx.stroke();
+  ctx.beginPath(); ctx.arc(px, y, r + Math.max(2, r * 0.18) / 2, 0, Math.PI * 2);
+  ctx.lineWidth = Math.max(1, r * 0.05); ctx.strokeStyle = '#2B2927'; ctx.stroke();
+  ctx.fillStyle = '#fff'; ctx.fillText(String(p.n), px, y + r * 0.05);
   ctx.restore();
 }
 function pinPainter(stops) {
@@ -1173,12 +1177,21 @@ async function buildReport(progress) {
       if (qx > -40 && qy > -10 && qx < outW + 40 && qy < outH + 60) drawPin(ctx, qx, qy, 24, q, 0.5);
     }
     const px = (p.x * IW - sx) * k, py = (p.y * IH - sy) * k;
-    ctx.save(); ctx.strokeStyle = p.issue ? '#E5372B' : '#14181B'; ctx.lineWidth = 7; ctx.setLineDash([18, 12]);
+    ctx.save(); ctx.strokeStyle = p.issue ? '#B0443B' : '#2B2927'; ctx.lineWidth = 6; ctx.setLineDash([18, 12]);
     ctx.beginPath(); ctx.arc(px, py - 30, 92, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
     drawPin(ctx, px, py, 36, p);
     return { data: c.toDataURL('image/jpeg', 0.82), w: outW, h: outH };
   };
-  const ACCENT = [198, 244, 50], BLACK = [20, 24, 27], MID = [89, 94, 98], DIV = [204, 208, 210], LO = [246, 251, 226], RED = [211, 47, 47], RED_SOFT = [253, 236, 234];
+  const ACCENT = [43, 41, 39], BLACK = [43, 41, 39], MID = [110, 104, 98], DIV = [216, 211, 204], LO = [246, 244, 241], RED = [176, 68, 59], RED_SOFT = [247, 236, 234];
+  /* Lumber & Light logo, rasterised once for the page headers. The report still builds if it can't load. */
+  let logo = null;
+  try {
+    const im = await loadImg(BRAND.logo), lw = 528, lh = Math.round(lw * im.naturalHeight / im.naturalWidth);
+    const lc = document.createElement('canvas'); lc.width = lw; lc.height = lh;
+    lc.getContext('2d').drawImage(im, 0, 0, lw, lh);
+    logo = { data: lc.toDataURL('image/png'), ar: lh / lw };
+    lc.width = lc.height = 0;
+  } catch (e) { logo = null; }
   const s = S.cur, stops = [...S.stops].sort((a, b) => a.n - b.n);
   const totalPhotos = stops.reduce((a, p) => a + (p.photos?.length || 0), 0);
   const issues = stops.filter(p => p.issue);
@@ -1188,14 +1201,14 @@ async function buildReport(progress) {
     ensure(40);
     doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.setTextColor(...BLACK);
     doc.text(t, M, y + 12);
-    doc.setDrawColor(...ACCENT); doc.setLineWidth(3); doc.line(M, y + 18, M + CW, y + 18);
+    doc.setDrawColor(...ACCENT); doc.setLineWidth(1.5); doc.line(M, y + 18, M + CW, y + 18);
     y += 30;
   };
 
   // Title block
   doc.setFillColor(...BLACK); doc.rect(M, y, CW, 108, 'F');
-  doc.setFont('helvetica', 'bold'); doc.setFontSize(9.5); doc.setTextColor(...ACCENT);
-  doc.text('SITE WALK SURVEY', M + 18, y + 26, { charSpace: 1.2 });
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(8.5); doc.setTextColor(176, 170, 163);
+  doc.text('SITE SURVEY', M + 18, y + 26, { charSpace: 1.4 });
   doc.setFontSize(21); doc.setTextColor(255, 255, 255);
   const tl = doc.splitTextToSize(s.name || 'Untitled survey', CW - 36).slice(0, 2);
   doc.text(tl, M + 18, y + 52);
@@ -1417,12 +1430,12 @@ async function buildReport(progress) {
     const cw = doc.getTextWidth(BRAND.name);
     doc.setFont('helvetica', 'normal'); doc.setTextColor(...MID);
     doc.text('  |  ' + BRAND.tagline, M + cw, 38);
-    doc.setFont('helvetica', 'italic');
-    doc.text(doc.splitTextToSize(s.name || '', 220)[0] || '', M + CW, 38, { align: 'right' });
-    doc.setDrawColor(...ACCENT); doc.setLineWidth(3); doc.line(M, 46, M + CW, 46);
-    doc.line(M, H - 44, M + CW, H - 44);
+    if (logo) { const lw = 33, lh = lw * logo.ar; doc.addImage(logo.data, 'PNG', M + CW - lw, 40 - lh, lw, lh, 'llogo'); }
+    doc.setDrawColor(...ACCENT); doc.setLineWidth(1); doc.line(M, 46, M + CW, 46);
+    doc.setLineWidth(0.5); doc.line(M, H - 44, M + CW, H - 44);
     doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(...MID);
-    doc.text(BRAND.site || ('Generated ' + fmtDate(new Date().toISOString())), M, H - 30);
+    const foot = (s.name ? doc.splitTextToSize(s.name, 260)[0] + '  ·  ' : '') + (BRAND.site || ('Generated ' + fmtDate(new Date().toISOString())));
+    doc.text(foot, M, H - 30);
     doc.text(`Page ${i} of ${N}`, M + CW, H - 30, { align: 'right' });
   }
   return doc.output('blob');
@@ -1450,7 +1463,7 @@ const readyList = () => (Array.isArray(readyFile) ? readyFile : readyFile ? [rea
 $('readyShare').onclick = async () => {
   const files = readyList(); if (!files.length) return;
   try {
-    await navigator.share({ files, title: files.length > 1 ? 'Site Walk surveys' : (S.cur?.name || 'Site walk') });
+    await navigator.share({ files, title: files.length > 1 ? 'Observer surveys' : (S.cur?.name || 'Site survey') });
     if (EXALL.ids.length > EXALL.i) { $('readyShare').hidden = true; $('readyInfo').textContent = 'Saved. Tap Next batch for the rest.'; }
     else { $('ready').hidden = true; if (EXALL.ids.length) { toast('All surveys exported.', 3000); EXALL.ids = []; } }
   } catch (e) { if (e.name !== 'AbortError') toast('Sharing did not work here. Use Save / open instead.'); }
@@ -1527,7 +1540,7 @@ $('exportBtn').onclick = async () => {
     EXALL.ids = []; $('readyNext').hidden = true; $('readySave').hidden = false;
     const mb = readyFile.size / 1048576;
     $('readyTitle').textContent = 'Survey file ready';
-    $('readyInfo').textContent = `${readyFile.name} · ${mb < 1 ? Math.round(readyFile.size / 1024) + ' KB' : mb.toFixed(1) + ' MB'}. AirDrop it, save it to Files or send it by email, then open Site Walk on the other device and tap Import on the Surveys screen.`;
+    $('readyInfo').textContent = `${readyFile.name} · ${mb < 1 ? Math.round(readyFile.size / 1024) + ' KB' : mb.toFixed(1) + ' MB'}. AirDrop it, save it to Files or send it by email, then open Observer on the other device and tap Import on the Surveys screen.`;
     $('readyShare').hidden = !(navigator.canShare && navigator.canShare({ files: [readyFile] }));
     $('ready').hidden = false;
   } catch (e) { toast(storageMsg(e).replace('Could not save', 'Could not export'), 5000); }
@@ -1535,13 +1548,13 @@ $('exportBtn').onclick = async () => {
 };
 
 function parseSurveyFile(buf) {
-  const bad = new Error('That is not a Site Walk survey file.');
+  const bad = new Error('That is not an Observer survey file.');
   if (buf.byteLength < 10 || new TextDecoder().decode(new Uint8Array(buf, 0, 6)) !== SW_MAGIC) throw bad;
   const hl = new DataView(buf, 6, 4).getUint32(0, true);
   if (10 + hl > buf.byteLength) throw bad;
   let h; try { h = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 10, hl))); } catch (_) { throw bad; }
   if (h.app !== 'sitewalk' || !h.survey?.id || !Array.isArray(h.stops) || !Array.isArray(h.blobs)) throw bad;
-  if (h.format > 1) throw new Error('This file came from a newer version of Site Walk. Update the app on this device (open it with a signal), then import again.');
+  if (h.format > 1) throw new Error('This file came from a newer version of Observer. Update the app on this device (open it with a signal), then import again.');
   return { h, start: 10 + hl };
 }
 /* mode: 'new' (not on this device yet), 'replace' (overwrite the copy here), 'copy' (keep both) */
@@ -1872,7 +1885,7 @@ function renderInstall() {
   const b = $('installBanner');
   if (isStandalone() || ls.get('installDismissed', '') === '1') { b.hidden = true; return; }
   if (isIOS()) { $('installText').innerHTML = 'Install this on your phone: tap the <b>Share</b> button in Safari, then <b>Add to Home Screen</b>. Do it while you have a signal.'; b.hidden = false; }
-  else if (deferredPrompt) { $('installText').textContent = 'Install Site Walk on this device so it opens without a signal.'; $('installGo').hidden = false; b.hidden = false; }
+  else if (deferredPrompt) { $('installText').textContent = 'Install Observer on this device so it opens without a signal.'; $('installGo').hidden = false; b.hidden = false; }
 }
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredPrompt = e; renderInstall(); });
 $('installGo').onclick = async () => { if (!deferredPrompt) return; deferredPrompt.prompt(); await deferredPrompt.userChoice.catch(() => {}); deferredPrompt = null; $('installBanner').hidden = true; };

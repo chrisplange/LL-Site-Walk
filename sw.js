@@ -1,10 +1,11 @@
-/* Site Walk service worker: caches the whole app so it opens with no signal.
+/* Observer service worker: caches the whole app so it opens with no signal.
    To ship an update, change VERSION; phones pick it up the next time they open the app online. */
-const VERSION = 'sitewalk-2.4.0';
+const VERSION = 'observer-2.5.0';
 const ASSETS = [
   './', './index.html', './app.js', './manifest.webmanifest',
   './vendor/pdf.min.js', './vendor/pdf.worker.min.js', './vendor/jspdf.umd.min.js', './vendor/pdf-lib.min.js',
-  './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png', './icons/apple-touch-icon.png'
+  './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png', './icons/apple-touch-icon.png',
+  './brand/ll-logo.svg', './fonts/inter-var.woff2'
 ];
 /* Some hosts (Cloudflare Pages) redirect /index.html to /. Browsers refuse to open a page from a
    cached redirect, so every file is stored as a clean, non-redirected copy. */
