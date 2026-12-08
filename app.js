@@ -769,18 +769,21 @@ async function addPhotos(files) {
   return whileBusy(async () => {
     for (const f of files) {
       st.className = 'status'; st.textContent = `Saving photo ${ok + bad + 1} of ${files.length}…`;
-      let id = null;
+      let id = null, cur = null;
       try {
         const { blob } = await shrink(f, 2048, 0.82);
         id = await putBlob(blob);
-        p.photos = [...(p.photos || []), id];
-        await saveStop(p); ok++;
+        /* Always add to the stop's latest version (it may have been edited, or the survey closed and reopened) */
+        cur = (S.cur && S.cur.id === s.id && S.stops.find(x => x.id === p.id)) || await idb.get('stops', p.id);
+        if (!cur) throw new Error('The stop was deleted before the photo was saved.');
+        cur.photos = [...(cur.photos || []), id];
+        await saveStop(cur); ok++;
       } catch (e) {
         bad++; st.className = 'status err'; st.textContent = storageMsg(e);
-        if (id) { p.photos = p.photos.filter(x => x !== id); try { await idb.del('blobs', id); } catch (_) {} } // no orphan blob
+        if (id) { if (cur) cur.photos = cur.photos.filter(x => x !== id); try { await idb.del('blobs', id); } catch (_) {} } // no orphan blob
         continue;
       }
-      if (S.cur !== s) { const live = S.cur && S.stops.find(x => x.id === p.id); if (live && live !== p) live.photos = [...new Set([...(live.photos || []), id])]; continue; } // survey reopened: keep its copy of the stop in step
+      if (!S.cur || S.cur.id !== s.id) continue;
       renderSheet(false); renderStops(); $('cPhotos').textContent = S.stops.reduce((a, x) => a + (x.photos?.length || 0), 0);
     }
     if (!bad) { st.className = 'status ok'; st.textContent = `${ok} photo${ok === 1 ? '' : 's'} saved on this phone.`; }
@@ -1216,6 +1219,7 @@ function pdfSafe(t) {
   for (const ch of String(t ?? '').normalize('NFC').replace(/[\u200b-\u200d\ufe0e\ufe0f]|\ud83c[\udffb-\udfff]/g, '')) {
     if (ch in PDF_SUB) { o += PDF_SUB[ch]; continue; }
     if (pdfOk(ch)) { o += ch; continue; }
+    if (/\p{Extended_Pictographic}/u.test(ch)) continue; // emoji: leave out
     const b = ch.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
     o += b && [...b].every(pdfOk) ? b : '?';
   }
@@ -1384,7 +1388,7 @@ async function buildReport(progress) {
     let dml = [];
     if (anyDims) {
       const d = p.dims || {}, t = [];
-      if (d.w || d.d) t.push([d.w, d.d].map(v => v ? dimVal(v) : '?').join(' × '));
+      if (d.w || d.d) t.push([d.w, d.d].map(v => v ? dimVal(v) : '–').join(' × '));
       if (d.h) t.push('Clg ' + dimVal(d.h));
       dml = t.length ? t.flatMap(x => doc.splitTextToSize(x, cols[cDim].w - 14)).slice(0, 3) : ['—'];
     }
@@ -1523,8 +1527,8 @@ $('reportBtn').onclick = async () => {
   try {
     const blob = await whileBusy(() => buildReport(t => (btn.textContent = t)));
     const date = new Date().toISOString().slice(0, 10);
-    const base = (S.cur.name || 'site-walk').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-') || 'site-walk';
-    readyFile = new File([blob], `${base}-site-walk-${date}.pdf`, { type: 'application/pdf' });
+    const base = (S.cur.name || 'survey').replace(/[^\p{L}\p{N}\- ]+/gu, '').trim().replace(/\s+/g, '-') || 'survey';
+    readyFile = new File([blob], `${base}-survey-${date}.pdf`, { type: 'application/pdf' });
     EXALL.ids = []; $('readyNext').hidden = true; $('readySave').hidden = false;
     $('readyTitle').textContent = 'Report ready';
     const mb = blob.size / 1048576;
@@ -1605,7 +1609,7 @@ async function exportSurvey(id = S.cur?.id) {
   const len = new Uint8Array(4); new DataView(len.buffer).setUint32(0, header.length, true);
   const blob = new Blob([new TextEncoder().encode(SW_MAGIC), len, header, ...parts], { type: 'application/octet-stream' });
   const date = new Date().toISOString().slice(0, 10);
-  const base = (s.name || 'site-walk').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-') || 'site-walk';
+  const base = (s.name || 'survey').replace(/[^\p{L}\p{N}\- ]+/gu, '').trim().replace(/\s+/g, '-') || 'survey';
   return new File([blob], `${base}-${date}.sitewalk`, { type: 'application/octet-stream' });
 }
 $('exportBtn').onclick = async () => {
@@ -1885,13 +1889,14 @@ async function pushSurvey(id) {
 /* Another device changed (or deleted) this survey since this device last synced: keep this device's version as a copy. */
 async function keepConflictCopy(id, info) {
   const wasOpen = S.cur && S.cur.id === id;
-  if (wasOpen) await flushSaves();
+  if (wasOpen) { await flushSaves(); await showList(); } // close it first so nothing changes while it's copied
   const orig = await idb.get('surveys', id);
   const copy = await copySurvey(id, ' (copy from this device)');
-  if (wasOpen) await showList();
-  if (info.deleted) await deleteLocal(id);
-  else await patchSurvey(id, { syncedSeq: orig?.seq || 0 }); // the other device's version comes down next
   SYNC.again = true;
+  const now = await idb.get('surveys', id);
+  if (now && now.seq !== orig?.seq) { if (wasOpen) openSurvey(copy.id); return; } // edited during the copy: keep it, decide next pass
+  if (info.deleted) await deleteLocal(id);
+  else await patchSurvey(id, { syncedSeq: orig?.seq || 0, remote: true, owner: SYNC.me }); // the server's version comes down next
   toast(`“${orig?.name || 'Survey'}” was ${info.deleted ? 'deleted' : 'also changed'} on another device. This device’s version was saved as “${copy.name}”.`, 7000);
   if (wasOpen) openSurvey(copy.id);
 }
