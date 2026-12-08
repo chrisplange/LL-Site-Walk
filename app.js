@@ -3,7 +3,7 @@
    Everything is saved on the device first (IndexedDB), so it works with no signal. When the app is hosted with
    its sync server (_worker.js on Cloudflare), surveys also sync to the signed-in person's account. */
 
-const APP_VERSION = '2.7.2';
+const APP_VERSION = '2.7.3';
 /* Report header/footer text. Set `site` to a web address to show it in the footer. */
 const BRAND = { name: 'Observer', tagline: 'Site survey report', site: '', logo: 'brand/ll-logo.svg' };
 
@@ -21,9 +21,25 @@ function fmtDate(iso, withTime = true) {
     ? { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }
     : { month: 'short', day: 'numeric', year: 'numeric' });
 }
-function toast(msg, ms = 2800) {
-  const t = $('toast'); t.textContent = msg; t.hidden = false;
-  clearTimeout(toast._t); toast._t = setTimeout(() => (t.hidden = true), ms);
+/* Show / hide with a short exit animation (CSS .leaving). Every show of an element hidden this way goes
+   through appear(), which cancels a hide still in progress. */
+const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+function appear(el) { clearTimeout(el._leave); el.classList.remove('leaving'); el.hidden = false; }
+function vanish(el, ms = 200) {
+  if (el.hidden || el.classList.contains('leaving')) return;
+  if (calm()) { el.hidden = true; return; }
+  el.classList.add('leaving');
+  el._leave = setTimeout(() => { el.classList.remove('leaving'); el.hidden = true; }, ms);
+}
+/* A small pill that floats above the bottom action bar (never over it) and lets taps through. */
+function toast(msg, ms = 4500) {
+  const t = $('toast'); t.textContent = msg;
+  ms = Math.min(ms, 1200 + String(msg).length * 28);  // as long as it takes to read: ~1.5 s for "Stop 3 moved", 4 s cap for long errors
+  const bar = $('actionBar');
+  const lift = bar && !bar.hidden && !$('surveyView').hidden && $('sheet').hidden && getComputedStyle(bar).position === 'fixed'
+    ? Math.max(0, innerHeight - bar.getBoundingClientRect().top) : 0;
+  t.style.setProperty('--lift', lift + 'px');
+  appear(t); clearTimeout(toast._t); toast._t = setTimeout(() => vanish(t, 180), ms);
 }
 function storageMsg(e) {
   if (e && (e.name === 'QuotaExceededError' || /quota/i.test(e.message || '')))
@@ -230,10 +246,10 @@ async function renderStorage() {
   } catch (_) {}
 }
 $('newBtn').onclick = () => {
-  const f = $('newForm'); f.hidden = !f.hidden;
+  const f = $('newForm'); if (f.hidden || f.classList.contains('leaving')) appear(f); else vanish(f);
   if (!f.hidden) { $('nsSurveyor').value = ls.get('surveyor', ''); $('nsName').focus(); }
 };
-$('nsCancel').onclick = () => ($('newForm').hidden = true);
+$('nsCancel').onclick = () => vanish($('newForm'));
 $('newForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   const name = $('nsName').value.trim() || 'Untitled survey';
@@ -242,7 +258,7 @@ $('newForm').addEventListener('submit', async (e) => {
   const noMap = $('nsModeNoPlan').checked;
   const s = { id: uid(), name, surveyor, createdAt: now, updatedAt: now, mapId: null, mapW: 0, mapH: 0, sheets: [], sheetId: null, noMap, gps: false };
   try { await idb.put('surveys', s); } catch (err) { return toast(storageMsg(err)); }
-  $('newForm').hidden = true; $('nsName').value = ''; $('nsModePlan').checked = true;
+  vanish($('newForm')); $('nsName').value = ''; $('nsModePlan').checked = true;
   openSurvey(s.id);
 });
 
@@ -297,10 +313,11 @@ $('backBtn').onclick = showList;
   const btn = $('gearBtn'), menu = $('gearMenu'), items = [...menu.querySelectorAll('[data-theme-opt]')];
   const mark = () => { const t = window.observerTheme ? window.observerTheme.get() : 'linen'; items.forEach(b => b.setAttribute('aria-checked', String(b.dataset.themeOpt === t))); };
   const open = on => {
-    menu.hidden = !on; btn.setAttribute('aria-expanded', String(on));
+    if (on) appear(menu); else vanish(menu, 140);
+    btn.setAttribute('aria-expanded', String(on));
     if (on) { mark(); (items.find(b => b.getAttribute('aria-checked') === 'true') || items[0]).focus(); }
   };
-  btn.onclick = e => { e.stopPropagation(); open(menu.hidden); };
+  btn.onclick = e => { e.stopPropagation(); open(menu.hidden || menu.classList.contains('leaving')); };
   items.forEach(b => b.onclick = () => { if (window.observerTheme) window.observerTheme.set(b.dataset.themeOpt); mark(); setTimeout(() => { open(false); btn.focus(); }, 160); });
   document.addEventListener('click', e => { if (!menu.hidden && !menu.contains(e.target) && e.target !== btn) open(false); });
   document.addEventListener('keydown', e => {
@@ -672,7 +689,7 @@ function renderStops() {
   }
   L.innerHTML = S.stops.map(p => {
     const ph = p.photos || [];
-    return `<button class="stop${p.issue ? ' issue' : ''}${p.id === S.selId ? ' sel' : ''}" data-id="${p.id}"><span class="num">${p.n}</span><span class="body">
+    return `<button class="stop${p.issue ? ' issue' : ''}${p.id === S.selId ? ' sel' : ''}${p.id === S.fresh ? ' fresh' : ''}" data-id="${p.id}"><span class="num">${p.n}</span><span class="body">
       <span class="zone ${p.zone ? '' : 'none'}">${esc(p.zone || 'No location named')}${p.issue ? '<span class="tag issue">Issue</span>' : ''}</span>
       ${hasDims(p) ? `<span class="dim">${esc(dimsText(p))}</span>` : ''}
       ${p.note ? `<span class="note">${esc(p.note)}</span>` : ''}
@@ -681,6 +698,7 @@ function renderStops() {
     </span></button>`;
   }).join('');
   L.querySelectorAll('.stop').forEach(b => (b.onclick = () => openStop(b.dataset.id)));
+  S.fresh = null;                                      // the new row animates once, not on every re-render
   hydrate(L);
 }
 
@@ -762,6 +780,7 @@ async function createStop(x, y, kind) {
   try { await idb.put('stops', st); } catch (e) { renderSurvey(); return toast(storageMsg(e)); }
   S.stops.push(st); await touch();
   if (kind && x != null) S.land = { id: st.id, kind };
+  S.fresh = st.id;
   S.selId = st.id; renderSurvey(); openSheet();
   $('sZone').focus();
   if (S.cur.gps === true && navigator.geolocation) {
@@ -813,8 +832,8 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 window.addEventListener('pagehide', flushSaves);
 
 function openStop(id) { flushSaves(); const ps = S.stops.find(x => x.id === id); if (ps && ps.sheetId && S.cur.sheetId !== ps.sheetId && sheetById(ps.sheetId)) { S.cur.sheetId = ps.sheetId; syncSheet(); S.zoom = 1; touch(false); } S.selId = id; S.armed = false; renderSurvey(); openSheet(); }
-function openSheet() { $('sheet').hidden = false; $('sheet').scrollTop = 0; document.body.classList.add('editing'); renderSheet(true); }
-function closeSheet() { flushSaves(); $('sheet').hidden = true; document.body.classList.remove('editing'); S.selId = null; setTimeout(applyUpdate, 300); scheduleSync(1500); }
+function openSheet() { appear($('sheet')); $('sheet').scrollTop = 0; document.body.classList.add('editing'); renderSheet(true); }
+function closeSheet() { flushSaves(); vanish($('sheet')); document.body.classList.remove('editing'); S.selId = null; setTimeout(applyUpdate, 300); scheduleSync(1500); }
 $('sClose').onclick = () => { closeSheet(); renderSurvey(); backToPlan(); };
 /* After Done: show the plan (or, with no plan, the top of the survey with + New stop). */
 function backToPlan() {
@@ -953,7 +972,7 @@ function openLightbox(i) {
   const p = sel(); if (!p) return; lbIdx = i;
   lbZoomReset(); setArrowMode(false); ARW.draft = null;
   $('lbMarks').innerHTML = '';
-  $('lb').hidden = false;
+  appear($('lb'));
   blobURL(p.photos[i]).then(u => { const im = $('lbImg'); if (im.getAttribute('src') !== u) im.src = u; else lbFit(); });
   $('lbCap').textContent = `Stop ${p.n} · photo ${i + 1} of ${p.photos.length}`;
   $('lbName').value = photoName(p, p.photos[i]);
@@ -970,7 +989,7 @@ $('lbName').addEventListener('input', () => {
 });
 $('lbName').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('lbName').blur(); } });
 $('lbName').addEventListener('blur', () => { const p = sel(); if (p) { clearTimeout(lbNameT); saveStopQ(p); renderSheet(false); } });
-$('lbClose').onclick = () => { $('lbName').blur(); setArrowMode(false); $('lb').hidden = true; setTimeout(applyUpdate, 300); };
+$('lbClose').onclick = () => { $('lbName').blur(); setArrowMode(false); vanish($('lb')); setTimeout(applyUpdate, 300); };
 /* Size the photo (and its arrow layer) to fit the viewer */
 function lbFit() {
   const im = $('lbImg'), st = $('lbStage'), box = $('lbPic');
@@ -1139,7 +1158,7 @@ twoTap($('lbDel'), 'Remove', 'Tap again to remove', async () => {
   try { await saveStop(p); } catch (_) { Object.assign(p, before); return; } // not saved: keep the photo
   try { await idb.del('blobs', gone); } catch (_) {}
   dropURL(gone);
-  $('lb').hidden = true; renderSurvey(); toast('Photo removed');
+  vanish($('lb')); renderSurvey(); toast('Photo removed');
 });
 
 /* ---------------- plans (PDF or image) ---------------- */
@@ -1713,7 +1732,7 @@ $('reportBtn').onclick = async () => {
     const mb = blob.size / 1048576;
     $('readyInfo').textContent = `${readyFile.name} · ${mb < 1 ? Math.round(blob.size / 1024) + ' KB' : mb.toFixed(1) + ' MB'}. Share it, or save it now and send it later.`;
     $('readyShare').hidden = !(navigator.canShare && navigator.canShare({ files: [readyFile] }));
-    $('ready').hidden = false;
+    appear($('ready'));
   } catch (e) { toast('Could not build the report: ' + (e.message || e), 5000); }
   finally { btn.textContent = label; btn.disabled = !S.stops.length; }
 };
@@ -1723,7 +1742,7 @@ $('readyShare').onclick = async () => {
   try {
     await navigator.share({ files, title: files.length > 1 ? 'Observer surveys' : (S.cur?.name || 'Site survey') });
     if (EXALL.ids.length > EXALL.i) { $('readyShare').hidden = true; $('readyInfo').textContent = 'Saved. Tap Next batch for the rest.'; }
-    else { $('ready').hidden = true; if (EXALL.ids.length) { toast('All surveys exported.', 3000); EXALL.ids = []; } }
+    else { vanish($('ready')); if (EXALL.ids.length) { toast('All surveys exported.', 3000); EXALL.ids = []; } }
   } catch (e) { if (e.name !== 'AbortError') toast('Sharing did not work here. Use Save / open instead.'); }
 };
 $('readySave').onclick = () => {
@@ -1734,7 +1753,7 @@ $('readySave').onclick = () => {
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 60000);
   }, k * 700));
 };
-$('readyClose').onclick = () => { $('ready').hidden = true; readyFile = null; EXALL.ids = []; $('readyNext').hidden = true; setTimeout(applyUpdate, 300); };
+$('readyClose').onclick = () => { vanish($('ready')); readyFile = null; EXALL.ids = []; $('readyNext').hidden = true; setTimeout(applyUpdate, 300); };
 
 /* Export all: one .sitewalk file per survey, handed over in batches (about 100 MB or 10 surveys at a time)
    so a phone never has to hold every survey in memory at once. */
@@ -1743,7 +1762,7 @@ const fmtSize = n => n < 1048576 ? Math.round(n / 1024) + ' KB' : (n / 1048576).
 async function exportAllBatch() {
   const files = []; let size = 0; const from = EXALL.i;
   $('readyNext').hidden = true; $('readyShare').hidden = true; $('readySave').hidden = true;
-  $('readyTitle').textContent = 'Packing surveys…'; $('ready').hidden = false;
+  $('readyTitle').textContent = 'Packing surveys…'; appear($('ready'));
   while (EXALL.i < EXALL.ids.length && files.length < 10 && size < 100 * 1048576) {
     $('readyInfo').textContent = `Packing survey ${EXALL.i + 1} of ${EXALL.ids.length}…`;
     const f = await whileBusy(() => exportSurvey(EXALL.ids[EXALL.i])); EXALL.i++;
@@ -1763,7 +1782,7 @@ $('exportAllBtn').onclick = async () => {
   await flushSaves();
   EXALL.ids = S.surveys.filter(s => !s.readonly).map(s => s.id); EXALL.i = 0; EXALL.batch = 0;
   if (!EXALL.ids.length) return;
-  try { await exportAllBatch(); } catch (e) { $('ready').hidden = true; toast('Could not export: ' + (e.message || e), 5000); }
+  try { await exportAllBatch(); } catch (e) { vanish($('ready')); toast('Could not export: ' + (e.message || e), 5000); }
 };
 $('readyNext').onclick = async () => { try { await exportAllBatch(); } catch (e) { toast('Could not export: ' + (e.message || e), 5000); } };
 
@@ -1800,7 +1819,7 @@ $('exportBtn').onclick = async () => {
     $('readyTitle').textContent = 'Survey file ready';
     $('readyInfo').textContent = `${readyFile.name} · ${mb < 1 ? Math.round(readyFile.size / 1024) + ' KB' : mb.toFixed(1) + ' MB'}. Send it to the other device, then tap Import there.`;
     $('readyShare').hidden = !(navigator.canShare && navigator.canShare({ files: [readyFile] }));
-    $('ready').hidden = false;
+    appear($('ready'));
   } catch (e) { toast(storageMsg(e).replace('Could not save', 'Could not export'), 5000); }
   finally { btn.disabled = false; btn.textContent = 'Export survey file'; }
 };
@@ -1884,7 +1903,7 @@ async function saveImported(h, map, written, mode, copySuffix) {
 }
 let impPending = null;
 async function runImport(mode) {
-  const job = impPending; impPending = null; $('impAsk').hidden = true;
+  const job = impPending; impPending = null; vanish($('impAsk'));
   if (!job) return;
   S.importing = true; toast('Importing the survey…', 60000);
   try {
@@ -1906,7 +1925,7 @@ $('importFile').onchange = async e => {
     const here = await idb.get('surveys', parsed.h.survey.id);
     if (!here) return runImport('new');
     $('impAskInfo').innerHTML = `<b>${esc(here.name || 'Untitled survey')}</b> is already here (last changed ${esc(fmtDate(here.updatedAt))}). The file was exported ${esc(fmtDate(parsed.h.exportedAt))}.<br><br><b>Replace</b> swaps this device's copy for the file. <b>Keep both</b> adds the file as a separate survey.`;
-    $('impAsk').hidden = false;
+    appear($('impAsk'));
   } catch (err) { impPending = null; toast(err.message || String(err), 5000); }
 };
 /* Several files picked at once: add each survey that isn't on this device yet; skip ones already here. */
@@ -1931,7 +1950,7 @@ async function importMany(list) {
 }
 $('impReplace').onclick = () => runImport('replace');
 $('impCopy').onclick = () => runImport('copy');
-$('impCancel').onclick = () => { impPending = null; $('impAsk').hidden = true; setTimeout(applyUpdate, 300); };
+$('impCancel').onclick = () => { impPending = null; vanish($('impAsk')); setTimeout(applyUpdate, 300); };
 
 /* ---------------- sync ----------------
    Works only when the app is hosted with its sync server (_worker.js). Elsewhere (GitHub Pages) it stays off and
@@ -2185,8 +2204,8 @@ function renderInstall() {
   else if (deferredPrompt) { $('installText').textContent = 'Install Observer so it opens without a signal.'; $('installGo').hidden = false; b.hidden = false; }
 }
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredPrompt = e; renderInstall(); });
-$('installGo').onclick = async () => { if (!deferredPrompt) return; deferredPrompt.prompt(); await deferredPrompt.userChoice.catch(() => {}); deferredPrompt = null; $('installBanner').hidden = true; };
-$('installX').onclick = () => { ls.set('installDismissed', '1'); $('installBanner').hidden = true; };
+$('installGo').onclick = async () => { if (!deferredPrompt) return; deferredPrompt.prompt(); await deferredPrompt.userChoice.catch(() => {}); deferredPrompt = null; vanish($('installBanner')); };
+$('installX').onclick = () => { ls.set('installDismissed', '1'); vanish($('installBanner')); };
 
 /* Team sign-in (when the app is hosted behind a sign-in such as Cloudflare Access).
    The app opens from the phone's cache, so an expired sign-in never shows by itself; it only blocks updates.

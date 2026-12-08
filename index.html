@@ -411,11 +411,16 @@ body.editing{overflow:hidden}
 .modal p{margin:0;color:var(--label2);font-size:15px;overflow-wrap:anywhere}
 @media (min-width:640px){.modal{place-items:center}}
 
-.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(20px + env(safe-area-inset-bottom,0px));z-index:50;background:var(--label);color:var(--content);padding:10px 16px;border-radius:var(--r-win);font-size:15px;font-weight:500;box-shadow:var(--pop-shadow);max-width:calc(100% - 32px);text-align:center}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:max(calc(16px + env(safe-area-inset-bottom,0px)),calc(var(--lift,0px) + 10px));z-index:50;
+  background:color-mix(in srgb,var(--label) 92%,transparent);color:var(--content);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);
+  padding:6px 14px;border-radius:999px;font-size:13px;font-weight:500;line-height:1.35;letter-spacing:-.005em;box-shadow:0 4px 14px rgba(0,0,0,.18);
+  width:max-content;max-width:min(340px,calc(100% - 40px));text-align:center;pointer-events:none}
 @media (prefers-reduced-motion:no-preference){
-  .sheet,.modal .card{animation:up var(--t) var(--ease)}
+  .modal .card{animation:up .24s cubic-bezier(.2,.8,.2,1)}
+  .sheet{animation:sheetin .28s cubic-bezier(.2,.8,.2,1)}
+  @keyframes sheetin{from{transform:translateY(28px);opacity:0}}
   .toast{animation:fadeup var(--t) var(--ease)}
-  @keyframes up{from{transform:translateY(16px);opacity:.4}}
+  @keyframes up{from{transform:translateY(16px);opacity:0}}
   @keyframes fadeup{from{transform:translate(-50%,8px);opacity:0}}
 }
 /* ---------- small screens: no clipped or crowded text ---------- */
@@ -473,6 +478,25 @@ body.editing{overflow:hidden}
   ::view-transition-old(root),::view-transition-new(root){animation-duration:.24s;animation-timing-function:cubic-bezier(.4,0,.2,1)}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+/* ---------- exits: everything that fades in also fades out (vanish() in app.js adds .leaving) ---------- */
+.leaving{pointer-events:none}
+.hint{transition:color var(--t) var(--ease)}
+@media (prefers-reduced-motion:no-preference){
+  .sheet.leaving{animation:sheetout .2s var(--ease) forwards}
+  .modal.leaving{animation:fadeout .2s var(--ease) forwards}
+  .modal.leaving .card{animation:cardout .2s var(--ease) forwards}
+  .lightbox.leaving{animation:fadeout .2s var(--ease) forwards}
+  .toast.leaving{animation:toastout .18s var(--ease) forwards}
+  .menu.leaving{animation:menuout .14s var(--ease) forwards}
+  #newForm.leaving,.banner.leaving{animation:fadeout .16s var(--ease) forwards}
+  .stop.fresh{animation:rise .3s var(--ease)}
+  #mapPanel[data-mode=map] .mapscroll,#mapPanel .empty{animation:fade .24s var(--ease)}
+  @keyframes sheetout{to{transform:translateY(22px);opacity:0}}
+  @keyframes cardout{to{transform:translateY(10px) scale(.985);opacity:0}}
+  @keyframes toastout{to{transform:translate(-50%,6px);opacity:0}}
+  @keyframes menuout{to{opacity:0;transform:scale(.97) translateY(-3px)}}
+  @keyframes fadeout{to{opacity:0}}
+}
 </style>
 </head>
 <body>
