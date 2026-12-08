@@ -64,12 +64,13 @@ Hosted anywhere else (GitHub Pages, Netlify), the app works on the device only, 
 
 ## Google Drive backup (optional)
 
-Once it's set up, **⚙ → Google Drive** in the app saves every survey to an **Observer Backups** folder in your Google Drive. It runs whenever the app is open and something changed: one `.sitewalk` file per survey, updated in place and renamed when the survey is. To restore a survey, download its file from Drive and tap **Import** in the app. You can also turn on **Also save the PDF report of the open survey**.
+Once it's set up, **⚙ → Google Drive** in the app saves every survey to an **Observer Backups** folder in your Google Drive. It runs whenever the app is open and something changed: after a short pause in editing, and at least every 3 minutes during a long walk. There's one `.sitewalk` file per survey, updated in place and renamed when the survey is. To restore a survey, download its file from Drive and tap **Import** in the app. You can also turn on **Also save the PDF report of the open survey**.
 
 - Backups only run while the app is open, because the surveys live on the device.
-- Google signs a browser app out after about an hour. When that happens the app shows **Drive backup is paused** with a **Sign in** button; one tap resumes. Nothing is lost in the meantime: everything still saves on the device and goes up after you sign in.
+- Google's sign-in for a browser app lasts an hour. After that the app shows **Drive backup is paused** with a **Sign in** button, and one tap resumes. Nothing is lost in the meantime: everything still saves on the device and goes up after you sign in.
+- If a backup file is deleted or binned in Drive, the app makes a fresh one. Using a second device, or disconnecting and reconnecting, reuses the existing files instead of making duplicates.
 - The app asks only for access to files it creates (`drive.file`). It can't see anything else in your Drive.
-- **Disconnect** stops backups and revokes the app's access. Files already in Drive stay there, and deleting a survey in the app doesn't delete its backup.
+- **Disconnect** stops backups. If you're signed in at the time, it also removes the app's access to your Drive; otherwise remove it under **Security → Third-party connections** in your Google Account. Files already in Drive stay there, and deleting a survey in the app doesn't delete its backup.
 
 ### One-time setup in Google Cloud (about 10 minutes)
 

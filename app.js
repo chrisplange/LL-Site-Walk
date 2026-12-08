@@ -379,7 +379,7 @@ $('backBtn').onclick = showList;
   document.addEventListener('keydown', e => {
     if (menu.hidden) return;
     if (e.key === 'Escape') { open(false); btn.focus(); }
-    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); const i = items.indexOf(document.activeElement); items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length].focus(); }
+    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); const nav = [...menu.querySelectorAll('button')].filter(b => !b.hidden); const i = nav.indexOf(document.activeElement); nav[(i + (e.key === 'ArrowDown' ? 1 : nav.length - 1)) % nav.length].focus(); }
   });
 })();
 
@@ -1893,7 +1893,8 @@ const drv = {
   map() { try { return JSON.parse(ls.get('drive.files', '{}')) || {}; } catch (_) { return {}; } },
   setMap(m) { ls.set('drive.files', JSON.stringify(m)); }
 };
-(function loadTok() { try { const t = JSON.parse(sessionStorage.getItem('drive.tok') || 'null'); if (t && t.exp > Date.now()) { DRIVE.tok = t.tok; DRIVE.exp = t.exp; } } catch (_) {} })();
+(function loadTok() { try { const t = JSON.parse(ls.get('drive.tok', 'null')); if (t && t.exp > Date.now()) { DRIVE.tok = t.tok; DRIVE.exp = t.exp; } } catch (_) {} })();
+const drvForget = () => { DRIVE.tok = ''; DRIVE.exp = 0; ls.set('drive.tok', 'null'); };
 const drvLive = () => DRIVE.tok && DRIVE.exp - 60e3 > Date.now();
 function drvLib() {                                   // Google's sign-in script, fetched only when Drive backup is used
   if (DRIVE.lib) return DRIVE.lib;
@@ -1909,9 +1910,9 @@ function drvLib() {                                   // Google's sign-in script
         const p = DRIVE.pend; DRIVE.pend = null;
         if (r && r.access_token) {
           DRIVE.tok = r.access_token; DRIVE.exp = Date.now() + (+r.expires_in || 3600) * 1000;
-          try { sessionStorage.setItem('drive.tok', JSON.stringify({ tok: DRIVE.tok, exp: DRIVE.exp })); } catch (_) {}
+          ls.set('drive.tok', JSON.stringify({ tok: DRIVE.tok, exp: DRIVE.exp })); DRIVE.folderOk = false; // maybe another account
           p && p.ok();
-        } else p && p.no(new Error(r && r.error_description || 'Google sign-in was cancelled.'));
+        } else p && p.no(new Error(r && r.error === 'access_denied' ? 'Drive access was declined.' : (r && r.error_description) || 'Google sign-in was cancelled.'));
       },
       error_callback: e => { const p = DRIVE.pend; DRIVE.pend = null; p && p.no(new Error(e && e.type === 'popup_closed' ? 'Google sign-in was closed.' : 'Google sign-in did not open. Allow pop-ups and try again.')); }
     });
@@ -1923,9 +1924,13 @@ function drvSignIn(first) {
   if (!DRIVE.client) { toast('Connecting to Google… tap again in a moment.'); drvLib().catch(e => toast(e.message)); return Promise.reject(new Error('not ready')); }
   return new Promise((ok, no) => { DRIVE.pend = { ok, no }; DRIVE.client.requestAccessToken({ prompt: first ? 'consent' : '' }); });
 }
-async function gfetch(url, opt = {}) {
-  const r = await fetch(url, { ...opt, headers: { ...(opt.headers || {}), Authorization: 'Bearer ' + DRIVE.tok } });
-  if (r.status === 401) { DRIVE.tok = ''; try { sessionStorage.removeItem('drive.tok'); } catch (_) {} const e = new Error('Google sign-in expired'); e.auth = true; throw e; }
+async function gfetch(url, opt = {}, ms = 30e3) {
+  const ac = new AbortController(), t = setTimeout(() => ac.abort(), ms);   // a stalled request on weak signal must not hang backups
+  let r;
+  try { r = await fetch(url, { ...opt, signal: ac.signal, headers: { ...(opt.headers || {}), Authorization: 'Bearer ' + DRIVE.tok } }); }
+  catch (e) { const x = new Error(ac.signal.aborted ? 'The upload timed out. It will try again.' : 'Could not reach Google Drive.'); x.net = true; throw x; }
+  finally { clearTimeout(t); }
+  if (r.status === 401) { drvForget(); const e = new Error('Google sign-in expired'); e.auth = true; throw e; }
   if (!r.ok) { let m = ''; try { m = (await r.json()).error?.message || ''; } catch (_) {} const e = new Error(m || 'Google Drive said ' + r.status); e.status = r.status; throw e; }
   return r;
 }
@@ -1940,60 +1945,99 @@ async function drvFolder() {
   const found = (await (await gfetch(`${DRV_API}?q=${q}&fields=files(id)&pageSize=1`)).json()).files || [];
   id = found[0]?.id || (await (await gfetch(`${DRV_API}?fields=id`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ name: DRV_FOLDER, mimeType: 'application/vnd.google-apps.folder' }) })).json()).id;
-  ls.set('drive.folder', id); DRIVE.folderOk = true; drv.setMap({});  // a new folder: every survey goes up again
+  if (id !== ls.get('drive.folder', '')) drv.setMap({});              // a different folder: every survey goes up again
+  ls.set('drive.folder', id); DRIVE.folderOk = true;
   return id;
 }
 /* Resumable upload: create a file in the folder, or replace an existing file's contents (and name). */
-async function drvPut(file, name, fileId, folder) {
-  const meta = fileId ? { name } : { name, parents: [folder] };
-  const init = await gfetch(`${fileId ? DRV_UP + '/' + fileId : DRV_UP}?uploadType=resumable&fields=id`, {
+async function drvPut(file, name, fileId, folder, key) {
+  const meta = fileId ? { name } : { name, parents: [folder], appProperties: { key } };
+  const init = await gfetch(`${fileId ? DRV_UP + '/' + fileId : DRV_UP}?uploadType=resumable&fields=id,trashed`, {
     method: fileId ? 'PATCH' : 'POST',
     headers: { 'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Type': file.type || 'application/octet-stream' },
     body: JSON.stringify(meta) });
   const loc = init.headers.get('Location'); if (!loc) throw new Error('Google Drive did not accept the upload.');
-  return (await (await gfetch(loc, { method: 'PUT', body: file })).json()).id;
+  const f = await (await gfetch(loc, { method: 'PUT', body: file }, 60e3 + file.size / 50)).json(); // allow ~50 KB/s
+  if (f.trashed) { const e = new Error('in trash'); e.status = 404; throw e; }   // someone binned it: start a fresh file
+  return f.id;
 }
-async function drvPutOrNew(file, name, fileId, folder) {
-  try { return await drvPut(file, name, fileId, folder); }
-  catch (e) { if (fileId && e.status === 404) return drvPut(file, name, null, folder); throw e; } // deleted in Drive: start a new file
+/* Survey files carry a key (survey id + kind), so a lost id map — another device, Disconnect and reconnect —
+   finds the existing file instead of making a duplicate. */
+async function drvFind(key, folder) {
+  const q = encodeURIComponent(`appProperties has { key='key' and value='${key}' } and '${folder}' in parents and trashed=false`);
+  return ((await (await gfetch(`${DRV_API}?q=${q}&fields=files(id)&pageSize=1`)).json()).files || [])[0]?.id || null;
+}
+async function drvPutOrNew(file, name, fileId, folder, key) {
+  if (!fileId) fileId = await drvFind(key, folder);
+  try { return await drvPut(file, name, fileId, folder, key); }
+  catch (e) {
+    if (e.status !== 404) throw e;
+    if (!fileId) { DRIVE.folderOk = false; folder = await drvFolder(); }          // the folder itself is gone
+    return drvPut(file, name, null, folder, key);                                   // deleted or binned in Drive: a new file
+  }
 }
 const drvName = (s, ext) => `${(s.name || 'Untitled survey').replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 80)} (${s.id.slice(0, 6)}).${ext}`;
+/* Waits for a pause in editing, but never more than 3 minutes after the first change, so a long walk is backed up as it goes. */
 function driveSoon(ms = 45e3) {
   if (!drv.on()) return;
-  clearTimeout(DRIVE.timer); DRIVE.timer = setTimeout(() => driveRun().catch(() => {}), ms);
+  if (DRIVE.running) { DRIVE.again = true; return; }
+  const now = Date.now(); if (!DRIVE.first) DRIVE.first = now;
+  clearTimeout(DRIVE.timer); DRIVE.timer = setTimeout(() => driveRun().catch(() => {}), Math.max(0, Math.min(ms, DRIVE.first + 180e3 - now)));
 }
 async function driveRun(manual) {
-  if (!drv.on() || DRIVE.running) return;
+  if (!drv.on()) return;
+  if (DRIVE.running) { DRIVE.again = true; return; }
   if (!navigator.onLine) { DRIVE.err = 'Waiting for a signal.'; renderDrive(); return; }
   if (!drvLive()) { renderDrive(); return; }          // paused until a tap signs in again
+  if (navigator.locks) return navigator.locks.request('drive-backup', { ifAvailable: true }, lk => lk ? driveWork(manual) : null); // one tab at a time
+  return driveWork(manual);
+}
+async function driveWork(manual) {
+  clearTimeout(DRIVE.timer); DRIVE.first = 0; DRIVE.again = false;
   DRIVE.running = true; DRIVE.err = ''; renderDrive();
-  let n = 0;
+  let n = 0; const bad = [];
   try {
-    const folder = await drvFolder(), map = drv.map();
+    DRIVE.folderOk = false;                            // checked every run: it may have been binned, deleted or swapped
+    let folder = await drvFolder();
     const all = (await idb.all('surveys')).filter(s => !s.readonly);
     for (const s0 of all) {
-      const e = map[s0.id] || {};
-      const pdfWanted = ls.get('drive.pdf', '') === '1' && S.cur && S.cur.id === s0.id && S.stops.length;
-      const stale = e.at !== s0.updatedAt, pdfStale = pdfWanted && e.pdfAt !== s0.updatedAt;
+      const map = drv.map(), e = map[s0.id] || {};
+      const pdfOn = ls.get('drive.pdf', '') === '1';
+      const stale = e.at !== s0.updatedAt;
+      const pdfStale = pdfOn && S.cur && S.cur.id === s0.id && S.stops.length && e.pdfAt !== s0.updatedAt;
       if (!stale && !pdfStale) continue;
-      const at = s0.updatedAt;                           // edits made during the upload go up next time
-      if (stale) {
-        const f = await whileBusy(() => exportSurvey(s0.id)); if (!f) continue;
-        e.fileId = await drvPutOrNew(f, drvName(s0, 'sitewalk'), e.fileId, folder); e.at = at; n++;
+      const at = s0.updatedAt;                         // edits made during the upload go up next time
+      try {
+        if (stale) {
+          const f = await whileBusy(() => exportSurvey(s0.id));
+          if (f) { e.fileId = await drvPutOrNew(f, drvName(s0, 'sitewalk'), e.fileId, folder, s0.id + ':file'); e.at = at; n++; }
+        }
+        /* The report is built from the open survey, so check again right before: the user may have moved on. */
+        if (pdfStale && S.cur && S.cur.id === s0.id && S.stops.length) {
+          const blob = await whileBusy(() => buildReport(() => {}));
+          if (S.cur && S.cur.id === s0.id) {
+            e.pdfId = await drvPutOrNew(new File([blob], 'r.pdf', { type: 'application/pdf' }), drvName(s0, 'pdf').replace(/\.pdf$/, ' report.pdf'), e.pdfId, folder, s0.id + ':pdf');
+            e.pdfAt = at;
+          }
+        }
+      } catch (err) {
+        if (err.auth || err.net || err.status === 429 || err.status >= 500) throw err;   // stop the run; retry later
+        bad.push(`${s0.name || 'Untitled survey'}: ${err.message || err}`);           // skip this one, carry on with the rest
       }
-      if (pdfStale) {
-        const blob = await whileBusy(() => buildReport(() => {}));
-        e.pdfId = await drvPutOrNew(new File([blob], 'r.pdf', { type: 'application/pdf' }), drvName(s0, 'pdf').replace(/\.pdf$/, ' report.pdf'), e.pdfId, folder); e.pdfAt = at;
-      }
-      map[s0.id] = e; drv.setMap(map);
+      const m2 = drv.map(); m2[s0.id] = { ...(m2[s0.id] || {}), ...e }; drv.setMap(m2); // merge: another tab may have written
+      folder = ls.get('drive.folder', folder);
     }
-    ls.set('drive.last', new Date().toISOString());
-    if (manual) toast(n ? `Backed up ${n} survey${n === 1 ? '' : 's'} to Drive` : 'Drive backup is up to date');
+    if (bad.length) { DRIVE.err = `Not backed up: ${bad.join('; ')}`; driveSoon(10 * 60e3); }
+    else ls.set('drive.last', new Date().toISOString());
+    if (manual) toast(bad.length ? DRIVE.err : n ? `Backed up ${n} survey${n === 1 ? '' : 's'} to Drive` : 'Drive backup is up to date', bad.length ? 4500 : undefined);
   } catch (e) {
     DRIVE.err = e.auth ? '' : (e.message || String(e));
     if (manual && !e.auth) toast('Drive backup failed: ' + DRIVE.err, 4500);
-    if (!e.auth) driveSoon(5 * 60e3);                  // try again in a few minutes
-  } finally { DRIVE.running = false; renderDrive(); }
+    if (!e.auth) { DRIVE.again = false; DRIVE.first = 0; clearTimeout(DRIVE.timer); DRIVE.timer = setTimeout(() => driveRun().catch(() => {}), 5 * 60e3); }
+  } finally {
+    DRIVE.running = false; renderDrive(); idleCheck();
+    if (DRIVE.again) { DRIVE.again = false; driveSoon(5000); }   // changes made while this run was busy
+  }
 }
 function drvAgo(iso) {
   if (!iso) return '';
@@ -2022,17 +2066,26 @@ async function driveConnect() {
 }
 (function attachDrive() {
   if (!DRIVE_CLIENT_ID) { renderDrive(); return; }
-  $('driveItem').onclick = () => { $('gearMenu').hidden = true; $('gearBtn').setAttribute('aria-expanded', 'false'); if (navigator.onLine) drvLib().catch(() => {}); renderDrive(); appear($('driveDlg')); };
-  $('driveClose').onclick = () => vanish($('driveDlg'));
+  const closeDlg = () => { vanish($('driveDlg')); $('gearBtn').focus(); };
+  $('driveItem').onclick = () => {
+    $('gearMenu').hidden = true; $('gearBtn').setAttribute('aria-expanded', 'false');
+    if (navigator.onLine) drvLib().catch(() => {});
+    renderDrive(); appear($('driveDlg'));
+    ([$('driveGo'), $('driveNow'), $('driveClose')].find(b => !b.hidden) || $('driveClose')).focus();
+  };
+  $('driveClose').onclick = closeDlg;
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('driveDlg').hidden) closeDlg(); });
   $('driveGo').onclick = driveConnect;
   $('driveBannerGo').onclick = driveConnect;
   $('driveNow').onclick = () => driveRun(true);
   $('drivePdf').onchange = e => { ls.set('drive.pdf', e.target.checked ? '1' : ''); if (e.target.checked) driveSoon(1500); };
   $('driveOff').onclick = () => {
-    ls.set('drive.on', ''); ls.set('drive.files', '{}'); ls.set('drive.last', '');
-    if (DRIVE.tok && window.google?.accounts?.oauth2) try { google.accounts.oauth2.revoke(DRIVE.tok, () => {}); } catch (_) {}
-    DRIVE.tok = ''; try { sessionStorage.removeItem('drive.tok'); } catch (_) {}
-    renderDrive(); toast('Drive backup is off. Files already in Drive stay there.');
+    ls.set('drive.on', ''); ls.set('drive.last', ''); clearTimeout(DRIVE.timer); DRIVE.err = '';
+    const revoked = drvLive() && !!window.google?.accounts?.oauth2;
+    if (revoked) try { google.accounts.oauth2.revoke(DRIVE.tok, () => {}); } catch (_) {}
+    drvForget(); renderDrive();
+    toast(revoked ? 'Drive backup is off and access removed. Files already in Drive stay there.'
+      : 'Drive backup is off. To remove its access too, see Third-party connections in your Google Account.', 5000);
   };
   window.addEventListener('online', () => driveSoon(3000));
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { renderDrive(); driveSoon(3000); } });
@@ -2440,7 +2493,7 @@ if (/[?&]signin=/.test(location.search)) history.replaceState(null, '', location
 /* Updates: check for a new version on launch and every time the app comes back to the foreground
    (home-screen apps on iPhone usually resume rather than restart). When a new version takes over,
    reload into it right away, or as soon as the open stop / photo / report window is closed. */
-const busyEditing = () => BUSY > 0 || !!SYNC.running || DRIVE.running || !!S.moving || S.armed || !!G.st || !$('sheet').hidden || !$('lb').hidden || !$('ready').hidden || !$('impAsk').hidden || S.importing || $('mapPanel').dataset.mode === 'pick' || $('mapPanel').dataset.mode === 'busy';
+const busyEditing = () => BUSY > 0 || !!SYNC.running || !!S.moving || S.armed || !!G.st || !$('sheet').hidden || !$('lb').hidden || !$('ready').hidden || !$('impAsk').hidden || S.importing || $('mapPanel').dataset.mode === 'pick' || $('mapPanel').dataset.mode === 'busy';
 function applyUpdate() {
   if (!S.pendingReload) return;
   if (busyEditing()) return;
