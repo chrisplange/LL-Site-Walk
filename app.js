@@ -3,7 +3,7 @@
    Everything is saved on the device first (IndexedDB), so it works with no signal. When the app is hosted with
    its sync server (_worker.js on Cloudflare), surveys also sync to the signed-in person's account. */
 
-const APP_VERSION = '1.1.3';
+const APP_VERSION = '1.1.4';
 /* Report header/footer text. Set `site` to a web address to show it in the footer. */
 const BRAND = { name: 'LikeNew', tagline: 'Site survey report', site: '', logo: 'brand/ll-logo.svg' };
 
@@ -45,7 +45,7 @@ function toast(msg, ms = 4500) {
 }
 function storageMsg(e) {
   if (e && (e.name === 'QuotaExceededError' || /quota/i.test(e.message || '')))
-    return 'This phone is out of room for the app. Share and delete an old survey to free space.';
+    return 'This device is out of room for the app. Share and delete an old survey to free space.';
   return 'Could not save: ' + (e && e.message ? e.message : e);
 }
 function twoTap(btn, label, confirmLabel, action) {
@@ -188,7 +188,7 @@ async function renderList() {
   const allStops = await idb.all('stops');
   const L = $('surveyList'), sync = !!SYNC.available;
   if (!S.surveys.length) {
-    L.innerHTML = `<div class="emptycard"><h3>No surveys yet</h3><p>Tap <b>New survey</b>, load a plan and drop a pin at each stop. Everything saves on this phone${sync ? ' and syncs when there’s a signal' : ''}. When you’re done, build the report and share it.</p></div>`;
+    L.innerHTML = `<div class="emptycard"><h3>No surveys yet</h3><p>Tap <b>New survey</b>, load a plan and drop a pin at each stop. Everything saves on this device${sync ? ' and syncs when there’s a signal' : ''}. When you’re done, build the report and share it.</p></div>`;
   } else {
     L.innerHTML = S.surveys.map(s => {
       const st = allStops.filter(p => p.surveyId === s.id);
@@ -244,7 +244,7 @@ async function renderStorage() {
     if (!navigator.storage?.estimate) return;
     const e = await navigator.storage.estimate();
     const mb = (e.usage || 0) / 1048576;
-    $('storageInfo').textContent = `Using ${mb < 10 ? mb.toFixed(1) : Math.round(mb)} MB on this phone · v${APP_VERSION}`;
+    $('storageInfo').textContent = `Using ${mb < 10 ? mb.toFixed(1) : Math.round(mb)} MB on this device · v${APP_VERSION}`;
   } catch (_) {}
 }
 $('newBtn').onclick = () => {
@@ -281,7 +281,7 @@ async function openSurvey(id) {
   twoTap($('delSurvey'), ro ? 'Remove from this device' : 'Delete survey', ro ? 'Tap again to remove' : 'Tap again to delete for good', deleteSurveyAction);
   $('delHint').textContent = ro ? 'It stays available to the team. Open it from Team surveys to download it again.'
     : S.cur.remote ? 'Deleting removes the survey from all your devices and your account for good. Build and share the report first.'
-    : 'Deleting removes the plan, stops and photos from this phone for good. Build and share the report first.';
+    : 'Deleting removes the plan, stops and photos from this device for good. Build and share the report first.';
   $('mapPanel').dataset.mode = ''; $('settings').open = false; S.fileMode = 'add'; S.sheetKey = '';
   show('survey'); renderSurvey(true);
 }
@@ -364,7 +364,7 @@ function renderMap() {
       P.innerHTML = `<div class="empty"><h2>Load the site plan</h2>
         <ol><li>Pick the plan as a PDF or an image. For a multi-page PDF, choose every sheet your walk covers. You can add more sheets later.</li>
         <li>Tap <b>Drop pin</b>, then tap where you're standing.</li>
-        <li>Take photos and add notes for that spot. Everything saves on this phone.</li></ol>
+        <li>Take photos and add notes for that spot. Everything saves on this device.</li></ol>
         <div class="row"><button class="btn primary" id="upMap">Load plan (PDF or image)</button><button class="btn" id="noMap">Walk without a plan</button></div></div>`;
       $('upMap').onclick = () => { S.fileMode = 'add'; $('mapFile').click(); };
       $('noMap').onclick = async () => { s.noMap = true; await touch(); renderSurvey(); };
@@ -799,7 +799,7 @@ async function saveStop(st) {
   if (S.cur?.readonly && S.cur.id === st.surveyId) return;
   try { await idb.put('stops', JSON.parse(JSON.stringify(st))); }
   catch (e) { $('sSaved').textContent = 'Not saved'; toast(storageMsg(e)); throw e; }
-  if (S.selId === st.id) $('sSaved').textContent = 'Saved on this phone';
+  if (S.selId === st.id) $('sSaved').textContent = 'Saved on this device';
   if (S.cur && S.cur.id === st.surveyId) touch(); else touchClosed(st.surveyId);
 }
 const saveStopQ = st => saveStop(st).catch(() => {}); // fire-and-forget: the error is already shown
@@ -950,7 +950,7 @@ async function addPhotos(files) {
       if (!S.cur || S.cur.id !== s.id) continue;
       renderSheet(false); renderStops(); $('cPhotos').textContent = S.stops.reduce((a, x) => a + (x.photos?.length || 0), 0);
     }
-    if (!bad) { st.className = 'status ok'; st.textContent = `${ok} photo${ok === 1 ? '' : 's'} saved on this phone.`; }
+    if (!bad) { st.className = 'status ok'; st.textContent = `${ok} photo${ok === 1 ? '' : 's'} saved on this device.`; }
     return ok;
   });
 }
@@ -2146,7 +2146,7 @@ async function keepSurvey(id, btn) {
 }
 function renderSyncLine() {
   const line = $('syncLine'); if (!line) return;
-  if (!SYNC.available) { line.hidden = true; $('listSub').textContent = 'Saved on this phone. Works without a signal.'; return; }
+  if (!SYNC.available) { line.hidden = true; $('listSub').textContent = 'Saved on this device. Works without a signal.'; return; }
   line.hidden = false;
   $('listSub').textContent = 'Saved on this device and synced to your account.';
   const waiting = (S.surveys || []).filter(isDirty).length + pendingDeletes().length;
