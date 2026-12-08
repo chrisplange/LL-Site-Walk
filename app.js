@@ -363,6 +363,7 @@ function renderMap() {
     $('zIn').onclick = () => setZoom(S.zoom * 1.5);
     $('zOut').onclick = () => setZoom(S.zoom / 1.5);
     $('mapInner').addEventListener('click', onMapTap);
+    attachPinDrag($('mapInner'), $('mapScroll'));
     attachPinch($('mapScroll'));
     $('mapScroll').addEventListener('scroll', scheduleDetail, { passive: true });
   }
@@ -381,17 +382,20 @@ function renderMap() {
   inner.classList.toggle('armed', S.armed || !!mv);
   $('zLbl').textContent = (Math.round(S.zoom * 10) / 10) + '×';
   const h = $('mapHint');
-  h.textContent = mv ? `Tap the new spot for stop ${mv.n}.${s.sheets.length > 1 ? ' Switch sheets above to move it to another sheet.' : ''}` : S.armed ? 'Tap the plan where you are standing.' : 'Pins mark each stop. Tap a pin to open it.';
+  h.textContent = mv ? `Tap or hold the new spot for stop ${mv.n}.${s.sheets.length > 1 ? ' Switch sheets above to move it to another sheet.' : ''}` : S.armed ? 'Tap where you are standing, or hold to place precisely.' : (s.readonly ? 'Tap a pin to open it.' : 'Tap a pin to open it. Hold a pin to drag it.');
   h.classList.toggle('live', S.armed || !!mv);
-  inner.querySelectorAll('.pin').forEach(n => n.remove());
+  if (G.st && G.st.on) cancelPinDrag(); // the pins are about to be rebuilt under the finger
+  inner.querySelectorAll('.pin, .pinshadow').forEach(n => n.remove());
   for (const p of S.stops) {
     if (p.x == null || p.sheetId !== s.sheetId) continue;
     const b = document.createElement('button');
     b.className = 'pin' + (p.issue ? ' issue' : '') + (p.id === S.selId ? ' sel' : '') + (mv && p.id === mv.id ? ' moving' : '');
+    b.dataset.id = p.id;
+    if (S.land && S.land.id === p.id) { b.classList.add(S.land.kind); b.addEventListener('animationend', () => b.classList.remove('drop', 'land'), { once: true }); S.land = null; }
     b.style.left = (p.x * 100) + '%'; b.style.top = (p.y * 100) + '%';
     b.setAttribute('aria-label', 'Stop ' + p.n + (p.issue ? ' (issue)' : ''));
     b.innerHTML = `<span>${p.n}</span><i></i>`;
-    b.onclick = (e) => { e.stopPropagation(); if (!S.armed && !S.moving && !justPinched()) openStop(p.id); };
+    b.onclick = (e) => { e.stopPropagation(); if (!S.armed && !S.moving && !justPinched() && !pinDragged()) openStop(p.id); };
     inner.appendChild(b);
   }
   if (S.zoom > zMax()) applyZoom(zMax());
@@ -511,13 +515,112 @@ const justPinched = () => Date.now() < (S.pinchUntil || 0);
 /* Stop Safari zooming the whole page */
 ['gesturestart', 'gesturechange', 'gestureend'].forEach(t => document.addEventListener(t, e => e.preventDefault(), { passive: false }));
 function onMapTap(e) {
-  if ((!S.armed && !S.moving) || justPinched()) return;
+  if ((!S.armed && !S.moving) || justPinched() || pinDragged()) return;
   const r = $('mapInner').getBoundingClientRect();
   const x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
   if (x < 0 || x > 1 || y < 0 || y > 1) return;
   if (S.moving) return finishMove(+x.toFixed(4), +y.toFixed(4));
   S.armed = false;
-  createStop(+x.toFixed(4), +y.toFixed(4));
+  createStop(+x.toFixed(4), +y.toFixed(4), 'drop');
+}
+
+/* ---- Press and hold on the plan ----
+   While placing a pin (Drop pin, or Move pin), holding a finger still for a moment lifts a pin that hovers just
+   above the finger, so the finger never hides where it will land; slide to aim, lift to drop. Holding an existing
+   pin picks it up the same way, to drag it somewhere new. A quick tap still drops or opens as before, and a finger
+   that moves before the hold kicks in still scrolls the plan. With a mouse, dragging starts as soon as it moves. */
+const HOLD_MS = 260, SLOP = 9, LIFT = 46, EDGE = 44;
+const G = { st: null, until: 0 };
+const pinDragged = () => Date.now() < G.until;
+function attachPinDrag(inner, sc) {
+  inner.addEventListener('contextmenu', e => e.preventDefault()); // Android long-press menu
+  inner.addEventListener('pointerdown', e => {
+    if (!e.isPrimary) { cancelPinDrag(); return; }               // a second finger: that's a pinch
+    if (G.st || (e.pointerType === 'mouse' && e.button !== 0) || !S.cur || S.cur.readonly) return;
+    const placing = S.armed || !!S.moving, pinEl = e.target.closest('.pin');
+    if (!placing && !pinEl) return;
+    if (placing && pinEl) return;
+    G.st = { id: e.pointerId, mouse: e.pointerType === 'mouse', x0: e.clientX, y0: e.clientY, cx: e.clientX, cy: e.clientY,
+      pid: placing ? null : pinEl.dataset.id, el: placing ? null : pinEl, on: false, off: 0, gx: 0, gy: 0, raf: 0 };
+    if (!G.st.mouse) G.st.t = setTimeout(liftPin, HOLD_MS);
+  });
+  sc.addEventListener('touchmove', e => { if (G.st && G.st.on && e.cancelable) e.preventDefault(); }, { passive: false });
+  if (G.bound) return; G.bound = true;                             // the plan panel is rebuilt per survey; these stay once
+  window.addEventListener('pointermove', e => {
+    const g = G.st; if (!g || e.pointerId !== g.id) return;
+    g.cx = e.clientX; g.cy = e.clientY;
+    if (!g.on && Math.hypot(g.cx - g.x0, g.cy - g.y0) > SLOP) { if (g.mouse) liftPin(); else cancelPinDrag(); }
+  });
+  window.addEventListener('pointerup', e => { if (G.st && e.pointerId === G.st.id) dropPin(); });
+  window.addEventListener('pointercancel', e => { if (G.st && e.pointerId === G.st.id) cancelPinDrag(); });
+  window.addEventListener('blur', () => cancelPinDrag());
+}
+function liftPin() {
+  const g = G.st, inner = $('mapInner'); if (!g || g.on) return;
+  if (!inner || justPinched()) return cancelPinDrag();
+  clearTimeout(g.t); g.on = true;
+  if (navigator.vibrate) try { navigator.vibrate(8); } catch (_) {}
+  if (g.el) {                                                     // keep the grab point: the pin doesn't jump to the finger
+    const r = g.el.getBoundingClientRect();
+    g.gx = r.left + r.width / 2 - g.x0; g.gy = r.bottom - g.y0;
+    g.el.classList.add('lifted');
+  } else {
+    const n = S.moving ? (movingStop() || {}).n : S.stops.reduce((m, p) => Math.max(m, p.n || 0), 0) + 1;
+    g.el = document.createElement('div'); g.el.className = 'pin ghost'; g.el.innerHTML = `<span>${n || ''}</span><i></i>`;
+    inner.appendChild(g.el);
+  }
+  g.lift = g.mouse ? 0 : LIFT;
+  g.shadow = document.createElement('div'); g.shadow.className = 'pinshadow'; inner.appendChild(g.shadow);
+  inner.classList.add('dragging');
+  const step = () => { if (G.st !== g) return; trackPin(g); g.raf = requestAnimationFrame(step); };
+  trackPin(g); g.raf = requestAnimationFrame(step);
+}
+/* One frame: ease the lift, scroll when the finger nears an edge of a zoomed plan, and put the pin under its aim point. */
+function trackPin(g) {
+  const inner = $('mapInner'), sc = $('mapScroll');
+  if (!inner || !g.el.isConnected) return cancelPinDrag();
+  g.off += (g.lift - g.off) * 0.3;
+  const sr = sc.getBoundingClientRect(), sp = d => Math.min(16, Math.max(0, EDGE - d) * 0.45);
+  sc.scrollLeft += sp(sr.right - g.cx) - sp(g.cx - sr.left);
+  sc.scrollTop += sp(sr.bottom - g.cy) - sp(g.cy - sr.top);
+  const r = inner.getBoundingClientRect();
+  g.fx = Math.min(1, Math.max(0, (g.cx + g.gx - r.left) / r.width));
+  g.fy = Math.min(1, Math.max(0, (g.cy + g.gy - g.off - r.top) / r.height));
+  g.el.style.left = g.shadow.style.left = (g.fx * 100) + '%';
+  g.el.style.top = g.shadow.style.top = (g.fy * 100) + '%';
+}
+function endPinDrag() {
+  const g = G.st; G.st = null; if (!g) return null;
+  clearTimeout(g.t); cancelAnimationFrame(g.raf);
+  if (g.shadow) g.shadow.remove();
+  const inner = $('mapInner'); if (inner) inner.classList.remove('dragging');
+  return g;
+}
+function cancelPinDrag() {
+  const g = endPinDrag(); if (!g || !g.on) return;
+  G.until = Date.now() + 400;
+  if (g.pid) { g.el.classList.remove('lifted'); const p = S.stops.find(q => q.id === g.pid); if (p) { g.el.style.left = (p.x * 100) + '%'; g.el.style.top = (p.y * 100) + '%'; } }
+  else g.el.remove();
+}
+function dropPin() {
+  const g = endPinDrag(); if (!g || !g.on) return;              // not lifted: a plain tap, handled by click
+  G.until = Date.now() + 400;                                     // swallow the click that follows the release
+  const x = +g.fx.toFixed(4), y = +g.fy.toFixed(4);
+  if (g.pid) return relocateStop(g.pid, x, y, g.el);
+  g.el.remove();
+  if (S.moving) return finishMove(x, y, 'land');
+  if (!S.armed) return;
+  S.armed = false; createStop(x, y, 'land');
+}
+/* Dragged pin let go: save its new spot (the stop's data is untouched). */
+async function relocateStop(id, x, y, el) {
+  const p = S.stops.find(q => q.id === id);
+  if (!p) { renderSurvey(); return; }
+  if (Math.abs(p.x - x) < 0.001 && Math.abs(p.y - y) < 0.001) { el.classList.remove('lifted'); el.style.left = (p.x * 100) + '%'; el.style.top = (p.y * 100) + '%'; return; }
+  const old = { x: p.x, y: p.y };
+  p.x = x; p.y = y; S.land = { id, kind: 'land' }; renderSurvey();
+  try { await saveStop(p); toast(`Stop ${p.n} moved`, 1800); }
+  catch (_) { Object.assign(p, old); renderSurvey(); }           // not saved (saveStop showed why): put it back
 }
 /* Move pin: the stop keeps all its data; only its spot (and sheet) changes. */
 const movingStop = () => S.moving ? S.stops.find(p => p.id === S.moving) || null : null;
@@ -528,11 +631,11 @@ function startMove() {
   S.moving = p.id; S.armed = false;
   closeSheet(); renderSurvey(); backToPlan();
 }
-async function finishMove(x, y) {
+async function finishMove(x, y, kind = 'drop') {
   const p = movingStop(); S.moving = null;
   if (!p) { renderSurvey(); return; }
   const was = p.x == null, old = { x: p.x, y: p.y, sheetId: p.sheetId };
-  p.x = x; p.y = y; p.sheetId = S.cur.sheetId;
+  p.x = x; p.y = y; p.sheetId = S.cur.sheetId; S.land = { id: p.id, kind };
   try { await saveStop(p); await touch(); toast(`Stop ${p.n} ${was ? 'placed on the plan' : 'moved'}`); }
   catch (_) { Object.assign(p, old); } // not saved (saveStop showed why): keep the pin where it was
   renderSurvey();
@@ -638,11 +741,12 @@ async function deleteSurveyAction() {
 twoTap($('delSurvey'), 'Delete survey', 'Tap again to delete for good', deleteSurveyAction);
 
 /* ---------------- stops ---------------- */
-async function createStop(x, y) {
+async function createStop(x, y, kind) {
   const n = S.stops.reduce((m, p) => Math.max(m, p.n || 0), 0) + 1;
   const st = { id: uid(), surveyId: S.cur.id, n, x, y, sheetId: x != null ? S.cur.sheetId : null, zone: '', note: '', photos: [], issue: false, createdAt: new Date().toISOString(), gps: null };
   try { await idb.put('stops', st); } catch (e) { renderSurvey(); return toast(storageMsg(e)); }
   S.stops.push(st); await touch();
+  if (kind && x != null) S.land = { id: st.id, kind };
   S.selId = st.id; renderSurvey(); openSheet();
   $('sZone').focus();
   if (S.cur.gps !== false && navigator.geolocation) {
@@ -2095,6 +2199,7 @@ if ('serviceWorker' in navigator) {
     check();
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
     window.addEventListener('online', check);
+    setInterval(() => { if (document.visibilityState === 'visible') check(); }, 30 * 60 * 1000); // left open all day
     return navigator.serviceWorker.ready;
   }).then(() => { swReady = true; renderNet(); }).catch(() => { swFailed = true; renderNet(); });
   navigator.serviceWorker.addEventListener('controllerchange', () => {
