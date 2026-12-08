@@ -478,6 +478,19 @@ body.editing{overflow:hidden}
   ::view-transition-old(root),::view-transition-new(root){animation-duration:.24s;animation-timing-function:cubic-bezier(.4,0,.2,1)}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+/* ---------- survey card long-press menu ---------- */
+.scard{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;transition:background-color var(--t) var(--ease),transform .22s var(--ease)}
+.scard.pressing{transform:scale(.985);background:var(--hl-row)}
+.scard.held{transform:scale(1.01);background:var(--elevated);box-shadow:var(--pop-shadow);border-radius:var(--r-win);position:relative;z-index:31}
+.cardmenu{position:fixed;right:auto;top:0;left:0;z-index:32;min-width:232px;max-width:min(300px,calc(100vw - 24px))}
+.cardmenu .menuhead{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-transform:none;letter-spacing:-.005em;font-size:13px}
+.cardmenu button{flex-direction:row;align-items:center;justify-content:space-between;padding:6px 10px 6px 12px;font-size:16px}
+.cardmenu button svg{width:19px;height:19px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;color:var(--label2)}
+.cardmenu button[disabled]{color:var(--label3)}
+.cardmenu button[disabled] svg{color:var(--label3)}
+.cardmenu button + button{border-top:1px solid var(--sep-soft);border-radius:0}
+.cardscrim{position:fixed;inset:0;z-index:30;background:color-mix(in srgb,var(--window) 40%,transparent);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
+@media (prefers-reduced-motion:no-preference){.cardscrim:not([hidden]){animation:fade .2s var(--ease)}.cardscrim.leaving{animation:fadeout .18s var(--ease) forwards}}
 /* ---------- exits: everything that fades in also fades out (vanish() in app.js adds .leaving) ---------- */
 .leaving{pointer-events:none}
 .hint{transition:color var(--t) var(--ease)}
@@ -654,6 +667,14 @@ body.editing{overflow:hidden}
   </div>
 </div>
 
+<div class="menu cardmenu" id="cardMenu" role="menu" aria-label="Survey actions" hidden>
+  <div class="menuhead" id="cardMenuName"></div>
+  <button role="menuitem" data-act="open">Open<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6"/></svg></button>
+  <button role="menuitem" data-act="report">Build report<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6"/></svg></button>
+  <button role="menuitem" data-act="share">Share survey<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5M5 12v8h14v-8"/></svg></button>
+  <button role="menuitem" data-act="options">Survey options<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8M16 5v4M10 15v4"/></svg></button>
+</div>
+<div class="cardscrim" id="cardScrim" hidden></div>
 <div class="lightbox" id="lb" hidden>
   <div class="bar">
     <span id="lbCap"></span>

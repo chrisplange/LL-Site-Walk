@@ -3,7 +3,7 @@
    Everything is saved on the device first (IndexedDB), so it works with no signal. When the app is hosted with
    its sync server (_worker.js on Cloudflare), surveys also sync to the signed-in person's account. */
 
-const APP_VERSION = '1.1.4';
+const APP_VERSION = '1.2.0';
 /* Report header/footer text. Set `site` to a web address to show it in the footer. */
 const BRAND = { name: 'LikeNew', tagline: 'Site survey report', site: '', logo: 'brand/ll-logo.svg' };
 
@@ -198,13 +198,13 @@ async function renderList() {
       if (sync && isDirty(s)) badges.push('<span class="badge wait">Waiting to sync</span>');
       if (s.public) badges.push('<span class="badge pub">Public</span>');
       if (expSoon(s)) badges.push(`<span class="badge exp">${expText(daysLeft(s))}</span>`);
-      return `<button class="scard" data-id="${s.id}">
+      return `<button class="scard" data-id="${s.id}" data-stops="${st.length}">
         <span class="sname">${esc(s.name || 'Untitled survey')}</span>
         <span class="smeta">${esc(fmtDate(s.createdAt, false))}${s.surveyor ? ' · ' + esc(s.surveyor) : ''}</span>
-        <span class="scount"><b>${st.length}</b> stops · <b>${ph}</b> photos${iss ? ` · <b style="color:var(--issue)">${iss}</b> issue${iss === 1 ? '' : 's'}` : ''}${s.mapId ? '' : ' · no plan'}</span>
+        <span class="scount"><b>${st.length}</b> stop${st.length === 1 ? '' : 's'} · <b>${ph}</b> photo${ph === 1 ? '' : 's'}${iss ? ` · <b style="color:var(--issue)">${iss}</b> issue${iss === 1 ? '' : 's'}` : ''}${s.mapId ? '' : ' · no plan'}</span>
         ${badges.length ? `<span class="badges">${badges.join('')}</span>` : ''}</button>`;
     }).join('');
-    L.querySelectorAll('.scard').forEach(b => (b.onclick = () => openSurvey(b.dataset.id)));
+    L.querySelectorAll('.scard').forEach(b => (b.onclick = () => { if (cardHeld()) return; if (CM.card) return closeCardMenu(); openSurvey(b.dataset.id); }));
   }
   // Team surveys: public surveys of other people (from the last sync), plus any already downloaded
   const team = new Map((sync ? SYNC.team : []).map(m => [m.id, m]));
@@ -284,6 +284,61 @@ async function openSurvey(id) {
     : 'Deleting removes the plan, stops and photos from this device for good. Build and share the report first.';
   $('mapPanel').dataset.mode = ''; $('settings').open = false; S.fileMode = 'add'; S.sheetKey = '';
   show('survey'); renderSurvey(true);
+}
+/* ---- Long press (or right-click) a survey on the start screen: a menu to open it, build its report, share it,
+   or jump to its options. The card lifts, everything behind blurs, and a tap anywhere else closes it. ---- */
+const CM = { t: 0, card: null, until: 0 };
+const cardHeld = () => Date.now() < CM.until;
+(function attachCardMenu() {
+  const L = $('surveyList'), menu = $('cardMenu'), scrim = $('cardScrim');
+  const cancelPress = () => { clearTimeout(CM.t); if (CM.press) CM.press.classList.remove('pressing'); CM.press = null; };
+  L.addEventListener('pointerdown', e => {
+    const c = e.target.closest('.scard'); if (!c || !L.contains(c) || e.pointerType === 'mouse' || !e.isPrimary) return;
+    cancelPress(); CM.press = c; CM.x = e.clientX; CM.y = e.clientY;
+    CM.t = setTimeout(() => { c.classList.add('pressing'); CM.t = setTimeout(() => { cancelPress(); openCardMenu(c); }, 300); }, 150);
+  });
+  L.addEventListener('pointermove', e => { if (CM.press && Math.hypot(e.clientX - CM.x, e.clientY - CM.y) > 10) cancelPress(); });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(t => L.addEventListener(t, cancelPress));
+  window.addEventListener('pointerup', () => { if (CM.lifting) { CM.lifting = false; CM.until = Date.now() + 400; } }, true); // swallow the click from the finger that opened the menu
+  L.addEventListener('scroll', cancelPress, { passive: true }); window.addEventListener('scroll', cancelPress, { passive: true });
+  L.addEventListener('contextmenu', e => {
+    const c = e.target.closest('.scard'); if (!c) return;
+    e.preventDefault(); if (CM.card) return; cancelPress(); openCardMenu(c);
+  });
+  scrim.addEventListener('click', () => closeCardMenu());
+  document.addEventListener('keydown', e => { if (CM.card && e.key === 'Escape') closeCardMenu(true); });
+  window.addEventListener('resize', () => { if (CM.card) closeCardMenu(); });
+  menu.querySelectorAll('[data-act]').forEach(b => (b.onclick = () => { const id = CM.card && CM.card.dataset.id, act = b.dataset.act; closeCardMenu(); if (id) cardAction(id, act); }));
+})();
+function openCardMenu(c) {
+  const menu = $('cardMenu'); if (CM.card) return;
+  CM.card = c; CM.lifting = true; CM.until = Date.now() + 600; // the finger lifting must not also open the survey
+  if (navigator.vibrate) try { navigator.vibrate(10); } catch (_) {}
+  $('cardMenuName').textContent = c.querySelector('.sname')?.textContent || 'Survey';
+  menu.querySelector('[data-act=report]').disabled = !+c.dataset.stops;
+  c.classList.add('held'); appear($('cardScrim')); appear(menu);
+  /* Under the card if it fits, else above it; always inside the screen. */
+  const r = c.getBoundingClientRect(), m = menu.getBoundingClientRect(), pad = 12;
+  const below = r.bottom + 8 + m.height <= innerHeight - pad;
+  const top = below ? r.bottom + 8 : Math.max(pad, r.top - 8 - m.height);
+  const left = Math.min(Math.max(pad, r.left + 8), innerWidth - m.width - pad);
+  menu.style.transform = ''; menu.style.left = left + 'px'; menu.style.top = top + 'px';
+  menu.style.transformOrigin = (below ? 'top' : 'bottom') + ' left';
+  (menu.querySelector('[data-act]:not([disabled])')).focus({ preventScroll: true });
+}
+function closeCardMenu(refocus) {
+  const c = CM.card; if (!c) return; CM.card = null;
+  vanish($('cardMenu'), 140); vanish($('cardScrim'), 180);
+  c.classList.remove('held'); if (refocus) c.focus();
+}
+async function cardAction(id, act) {
+  await openSurvey(id); if (!S.cur || S.cur.id !== id) return;
+  if (act === 'report') { if (S.stops.length) $('reportBtn').click(); }
+  else if (act === 'share') $('exportBtn').click();
+  else if (act === 'options') {
+    $('settings').open = true;
+    requestAnimationFrame(() => $('settings').scrollIntoView({ behavior: calm() ? 'auto' : 'smooth', block: 'start' }));
+  }
 }
 /* ---- plan sheets: a survey can hold several plan sheets; each pin belongs to one ---- */
 function curSheet() { const s = S.cur; return s?.sheets?.find(x => x.id === s.sheetId) || null; }
