@@ -357,7 +357,7 @@ function renderMap() {
     P.dataset.mode = 'map';
     P.innerHTML = `<div class="sheetbar" id="sheetBar"></div><div class="mapbar"><span class="hint" id="mapHint"></span>
         <span class="zoom"><button id="zOut" aria-label="Zoom out">−</button><span id="zLbl">1×</span><button id="zIn" aria-label="Zoom in">+</button></span></div>
-      <div class="mapscroll" id="mapScroll"><div class="mapinner" id="mapInner"><img id="mapImg" alt="Site plan"></div></div>`;
+      <div class="mapscroll" id="mapScroll"><div class="mapinner" id="mapInner"><img id="mapImg" alt="Site plan" draggable="false"></div></div>`;
     $('zIn').onclick = () => setZoom(S.zoom * 1.5);
     $('zOut').onclick = () => setZoom(S.zoom / 1.5);
     $('mapInner').addEventListener('click', onMapTap);
@@ -396,6 +396,7 @@ function renderMap() {
     b.onclick = (e) => { e.stopPropagation(); if (!S.armed && !S.moving && !justPinched() && !pinDragged()) openStop(p.id); };
     inner.appendChild(b);
   }
+  S.land = null;
   if (S.zoom > zMax()) applyZoom(zMax());
   scheduleDetail();
 }
@@ -493,7 +494,7 @@ function attachPinch(sc) {
   const mid = t => ({ x: (t[0].clientX + t[1].clientX) / 2, y: (t[0].clientY + t[1].clientY) / 2 });
   sc.addEventListener('touchstart', e => {
     if (e.touches.length !== 2) return;
-    e.preventDefault();
+    e.preventDefault(); cancelPinDrag(); S.pinching = true;
     const r = sc.getBoundingClientRect(), m = mid(e.touches);
     st = { d: dist(e.touches) || 1, z: S.zoom, cx: (sc.scrollLeft + m.x - r.left) / sc.scrollWidth, cy: (sc.scrollTop + m.y - r.top) / sc.scrollHeight };
   }, { passive: false });
@@ -505,7 +506,7 @@ function attachPinch(sc) {
     sc.scrollLeft = st.cx * sc.scrollWidth - (m.x - r.left);
     sc.scrollTop = st.cy * sc.scrollHeight - (m.y - r.top);
   }, { passive: false });
-  const end = e => { if (st && e.touches.length < 2) { st = null; S.pinchUntil = Date.now() + 400; } };
+  const end = e => { if (e.touches.length < 2) S.pinching = false; if (st && e.touches.length < 2) { st = null; S.pinchUntil = Date.now() + 400; } };
   sc.addEventListener('touchend', end); sc.addEventListener('touchcancel', end);
   sc.addEventListener('wheel', e => { if (!e.ctrlKey) return; e.preventDefault(); zoomAt(S.zoom * Math.exp(-e.deltaY * 0.01), e.clientX, e.clientY); }, { passive: false });
 }
@@ -532,9 +533,13 @@ const G = { st: null, until: 0 };
 const pinDragged = () => Date.now() < G.until;
 function attachPinDrag(inner, sc) {
   inner.addEventListener('contextmenu', e => e.preventDefault()); // Android long-press menu
+  inner.addEventListener('dragstart', e => e.preventDefault());   // Firefox ignores -webkit-user-drag
+  sc.addEventListener('scroll', () => { G.scrolled = Date.now(); }, { passive: true });
+  sc.addEventListener('pointerdown', e => { if (!e.isPrimary) cancelPinDrag(); }); // a second finger anywhere: a pinch
   inner.addEventListener('pointerdown', e => {
-    if (!e.isPrimary) { cancelPinDrag(); return; }               // a second finger: that's a pinch
+    if (!e.isPrimary || S.pinching) return;
     if (G.st || (e.pointerType === 'mouse' && e.button !== 0) || !S.cur || S.cur.readonly) return;
+    if (e.pointerType !== 'mouse' && Date.now() - (G.scrolled || 0) < 150) return; // finger stopping a fling: let it be a scroll
     const placing = S.armed || !!S.moving, pinEl = e.target.closest('.pin');
     if (!placing && !pinEl) return;
     if (placing && pinEl) return;
@@ -547,7 +552,9 @@ function attachPinDrag(inner, sc) {
   window.addEventListener('pointermove', e => {
     const g = G.st; if (!g || e.pointerId !== g.id) return;
     g.cx = e.clientX; g.cy = e.clientY;
-    if (!g.on && Math.hypot(g.cx - g.x0, g.cy - g.y0) > SLOP) { if (g.mouse) liftPin(); else cancelPinDrag(); }
+    const far = Math.hypot(g.cx - g.x0, g.cy - g.y0) > SLOP;
+    if (!g.on && far) { if (g.mouse) liftPin(); else cancelPinDrag(); }
+    else if (g.on && far) g.moved = true;
   });
   window.addEventListener('pointerup', e => { if (G.st && e.pointerId === G.st.id) dropPin(); });
   window.addEventListener('pointercancel', e => { if (G.st && e.pointerId === G.st.id) cancelPinDrag(); });
@@ -555,7 +562,7 @@ function attachPinDrag(inner, sc) {
 }
 function liftPin() {
   const g = G.st, inner = $('mapInner'); if (!g || g.on) return;
-  if (!inner || justPinched()) return cancelPinDrag();
+  if (!inner || justPinched() || S.pinching) return cancelPinDrag();
   clearTimeout(g.t); g.on = true;
   if (navigator.vibrate) try { navigator.vibrate(8); } catch (_) {}
   if (g.el) {                                                     // keep the grab point: the pin doesn't jump to the finger
@@ -568,6 +575,7 @@ function liftPin() {
     inner.appendChild(g.el);
   }
   g.lift = g.mouse ? 0 : LIFT;
+  g.moved = g.mouse;          // an existing pin only floats up, and the plan only edge-scrolls, once the finger moves
   g.shadow = document.createElement('div'); g.shadow.className = 'pinshadow'; inner.appendChild(g.shadow);
   inner.classList.add('dragging');
   const step = () => { if (G.st !== g) return; trackPin(g); g.raf = requestAnimationFrame(step); };
@@ -577,10 +585,15 @@ function liftPin() {
 function trackPin(g) {
   const inner = $('mapInner'), sc = $('mapScroll');
   if (!inner || !g.el.isConnected) return cancelPinDrag();
-  g.off += (g.lift - g.off) * 0.3;
-  const sr = sc.getBoundingClientRect(), sp = d => Math.min(16, Math.max(0, EDGE - d) * 0.45);
-  sc.scrollLeft += sp(sr.right - g.cx) - sp(g.cx - sr.left);
-  sc.scrollTop += sp(sr.bottom - g.cy) - sp(g.cy - sr.top);
+  const sr = sc.getBoundingClientRect();
+  /* Float above the finger, but less near the bottom of the plan window so its last strip can still be reached. */
+  const want = (g.pid && !g.moved) ? 0 : Math.min(g.lift, Math.max(0, sr.bottom - g.cy));
+  g.off += (want - g.off) * 0.3;
+  if (g.moved) {
+    const sp = d => Math.min(16, Math.max(0, EDGE - d) * 0.45);
+    sc.scrollLeft += sp(sr.right - g.cx) - sp(g.cx - sr.left);
+    sc.scrollTop += sp(sr.bottom - g.cy) - sp(g.cy - sr.top);
+  }
   const r = inner.getBoundingClientRect();
   g.fx = Math.min(1, Math.max(0, (g.cx + g.gx - r.left) / r.width));
   g.fy = Math.min(1, Math.max(0, (g.cy + g.gy - g.off - r.top) / r.height));
@@ -601,7 +614,11 @@ function cancelPinDrag() {
   else g.el.remove();
 }
 function dropPin() {
-  const g = endPinDrag(); if (!g || !g.on) return;              // not lifted: a plain tap, handled by click
+  const g = G.st; if (!g || !g.on) { endPinDrag(); return; }    // not lifted: a plain tap, handled by click
+  const sc = $('mapScroll'), r = sc && sc.getBoundingClientRect();
+  if (!r || g.cx < r.left - 8 || g.cx > r.right + 8 || g.cy < r.top - 8 || g.cy > r.bottom + 8) return cancelPinDrag(); // let go off the plan: never mind
+  if (g.pid && !g.moved) return cancelPinDrag();                  // held and let go in place: nothing moved
+  endPinDrag();
   G.until = Date.now() + 400;                                     // swallow the click that follows the release
   const x = +g.fx.toFixed(4), y = +g.fy.toFixed(4);
   if (g.pid) return relocateStop(g.pid, x, y, g.el);
@@ -2182,7 +2199,7 @@ if (/[?&]signin=/.test(location.search)) history.replaceState(null, '', location
 /* Updates: check for a new version on launch and every time the app comes back to the foreground
    (home-screen apps on iPhone usually resume rather than restart). When a new version takes over,
    reload into it right away, or as soon as the open stop / photo / report window is closed. */
-const busyEditing = () => BUSY > 0 || !!SYNC.running || !!S.moving || !$('sheet').hidden || !$('lb').hidden || !$('ready').hidden || !$('impAsk').hidden || S.importing || $('mapPanel').dataset.mode === 'pick' || $('mapPanel').dataset.mode === 'busy';
+const busyEditing = () => BUSY > 0 || !!SYNC.running || !!S.moving || S.armed || !!G.st || !$('sheet').hidden || !$('lb').hidden || !$('ready').hidden || !$('impAsk').hidden || S.importing || $('mapPanel').dataset.mode === 'pick' || $('mapPanel').dataset.mode === 'busy';
 function applyUpdate() {
   if (!S.pendingReload) return;
   if (busyEditing()) return;
