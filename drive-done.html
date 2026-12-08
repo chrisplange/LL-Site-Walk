@@ -13,8 +13,10 @@
   body { margin:0; min-height:100vh; display:grid; place-items:center; background:var(--bg); color:var(--ink); font:17px/1.45 -apple-system, system-ui, sans-serif; }
   main { max-width:420px; padding:28px; text-align:center; }
   .mark { font-size:34px; margin:0 0 8px; }
-  .code { font:600 40px/1.1 ui-monospace, "SF Mono", Menlo, monospace; letter-spacing:.08em; background:var(--card); border:1px solid var(--line); border-radius:14px; padding:16px 18px; margin:18px 0; user-select:all; -webkit-user-select:all; }
+  .code { font:600 34px/1.1 ui-monospace, "SF Mono", Menlo, monospace; letter-spacing:.08em; background:var(--card); border:1px solid var(--line); border-radius:14px; padding:16px 18px; margin:18px 0; user-select:all; -webkit-user-select:all; }
   .small { color:var(--mute); font-size:15px; }
+  button { font:600 17px/1 -apple-system, system-ui, sans-serif; color:#fff; background:#2b2927; border:0; border-radius:12px; padding:14px 22px; min-height:48px; cursor:pointer; }
+  @media (prefers-color-scheme: dark) { button { background:#ece8e2; color:#1d1c1b; } }
 </style>
 </head>
 <body>
@@ -40,9 +42,17 @@
   } else if (mine) {
     show('✓', '<p>Connected. Go back to Observer: backups start in a moment.</p><p class="small">You can close this page.</p>');
   } else {
-    var c = code.replace(/\D/g, '').slice(0, 8);
-    show('✓', '<p>Signed in. To finish, type this code into Observer:</p><div class="code">' + c.slice(0, 4) + ' ' + c.slice(4) + '</div>' +
-      '<p class="small">Only type it into Observer on your own device. Never give it to anyone else. It works once, for 15 minutes.</p>');
+    var c = code.replace(/[^0-9A-Z]/g, '').slice(0, 10), shown = c.slice(0, 5) + '-' + c.slice(5);
+    show('✓', '<p>Signed in. To finish, copy this code and paste it into Observer:</p><div class="code" id="c">' + shown + '</div>' +
+      '<p><button id="cp" type="button">Copy code</button></p>' +
+      '<p class="small">Only enter it in Observer on your own device. Never give it to anyone else. It works once, for 15 minutes.</p>');
+    var cp = document.getElementById('cp');
+    cp.onclick = function () {
+      var done = function () { cp.textContent = 'Copied. Now go back to Observer'; };
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(shown).then(done, function () { selectCode(); });
+      else selectCode();
+    };
+    function selectCode() { var r = document.createRange(); r.selectNodeContents(document.getElementById('c')); var s = getSelection(); s.removeAllRanges(); s.addRange(r); try { document.execCommand('copy'); cp.textContent = 'Copied. Now go back to Observer'; } catch (e) {} }
   }
   if (mine) setTimeout(function () { try { window.close(); } catch (e) {} }, 1200);
 })();

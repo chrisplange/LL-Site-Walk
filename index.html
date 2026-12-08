@@ -499,7 +499,7 @@ body.editing{overflow:hidden}
 .coderow{margin:4px 0 12px}
 .coderow .row{margin-top:6px;gap:8px;flex-wrap:nowrap}
 .coderow .field{font:600 20px/1.2 ui-monospace,"SF Mono",Menlo,monospace;letter-spacing:.08em;min-width:0;flex:1}
-.codeerr{color:var(--red);font-size:13px;margin:6px 0 0}
+.codeerr{color:var(--red)!important;font-size:13px!important;margin:6px 0 0!important}
 .linkbtn{align-self:flex-start;border:0;background:none;padding:6px 0;font-size:15px;color:var(--red);min-height:36px}
 /* ---------- exits: everything that fades in also fades out (vanish() in app.js adds .leaving) ---------- */
 .leaving{pointer-events:none}
@@ -720,7 +720,7 @@ body.editing{overflow:hidden}
     <p class="drivestat" id="driveStat" hidden></p>
     <form class="coderow" id="driveCodeRow" hidden>
       <label class="fl" for="driveCode">Code shown after signing in</label>
-      <div class="row"><input class="field" id="driveCode" inputmode="numeric" autocomplete="one-time-code" maxlength="9" placeholder="1234 5678" spellcheck="false"><button class="btn primary" type="submit">Finish</button></div>
+      <div class="row"><input class="field" id="driveCode" autocomplete="one-time-code" autocapitalize="characters" autocorrect="off" maxlength="16" placeholder="7K3QM-9XD2A" spellcheck="false"><button class="btn primary" type="submit">Finish</button></div>
       <p class="codeerr" id="driveCodeErr" role="alert" hidden></p>
     </form>
     <div class="row">

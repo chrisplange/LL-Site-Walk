@@ -101,7 +101,7 @@ There are two ways to run it. **With the small Cloudflare helper (recommended)**
 
 The free plan allows 100,000 requests and 1,000 stored writes a day. Each backup uses a request or two, and each sign-in uses about five writes.
 
-**Signing in on an iPhone home-screen app.** After Google, the sign-in page shows an 8-digit code. Type it into Observer to finish, once per device. On a computer the app picks the code up by itself. The code is what keeps a sign-in link someone else made from giving them access: it reaches only the browser that signed in. Wrong codes are limited to 3 tries.
+**Signing in on an iPhone home-screen app.** After Google, the sign-in page shows a 10-character code with a **Copy code** button. Paste it into Observer to finish, once per device. On a computer the app picks the code up by itself. The code is what keeps a sign-in link someone else made from giving them access: it reaches only the browser that signed in. The code is too long to guess, and wrong codes are limited to 3 tries.
 
 If you change the helper's code, paste the new `drive-worker/worker.js` into **Edit code** and click **Deploy** again.
 

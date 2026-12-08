@@ -1923,7 +1923,7 @@ async function wfetch(path, opt = {}) {
    that signed in lands on drive-done.html with a one-time code; the server hands the device key only to whoever
    sends both the verifier and that code, so a sign-in link someone else made is useless to them. Where that page
    shares storage with the app (most computers) it passes the code over by itself; in an iPhone home-screen app the
-   user types the code in. The app asks the server every few seconds whether Google is done, and the pending
+   user pastes the code in. The app asks the server every few seconds whether Google is done, and the pending
    sign-in is saved, so it carries on if the app is closed meanwhile. */
 const b64u = b => btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 async function shaHex(s) { const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)); return [...new Uint8Array(d)].map(x => x.toString(16).padStart(2, '0')).join(''); }
@@ -1936,7 +1936,9 @@ function drvPair() {
   if (!p || !p.id) { drvPrep(); return Promise.reject(new Error('Not ready yet. Tap Connect again.')); }
   const ret = new URL('drive-done.html', location.href).href;
   const w = window.open(`${DRV_WK}/auth/start?id=${p.id}&ret=${encodeURIComponent(ret)}`, '_blank');
-  if (!w) return Promise.reject(new Error('Allow pop-ups for this site, then tap Connect again.'));   // the same id can be tried again
+  // A home-screen app can get no window handle back even though the sign-in page opened, so there it just waits.
+  const standalone = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+  if (!w && !standalone) return Promise.reject(new Error('Allow pop-ups for this site, then tap Connect again.'));   // the same id can be tried again
   drvPrep();
   const end = Date.now() + 15 * 60e3;
   ls.set('drive.pend', JSON.stringify({ v: p.v, id: p.id, end })); ls.set('drive.done', '');
@@ -2163,7 +2165,7 @@ function renderDrive() {
   $('driveOff').hidden = !on; $('drivePdfRow').hidden = !on; $('drivePdf').checked = ls.get('drive.pdf', '') === '1';
   const st = $('driveStat');
   st.hidden = !on && !DRIVE.pairing; st.classList.toggle('bad', !DRIVE.pairing && (!!DRIVE.err || paused));
-  st.textContent = DRIVE.pairing ? (DRIVE.needCode ? 'Signed in at Google. Type the 8-digit code it showed you to finish.' : 'Waiting for Google… Finish signing in on the page that opened, then come back here. If that page didn’t open or you closed it, tap Start sign-in again.') : paused ? (wk ? 'Stopped: Drive access was removed. Reconnect to continue.' : 'Paused: Google sign-in has run out. Sign in to continue.') : DRIVE.running ? 'Backing up…' : DRIVE.err ? DRIVE.err : last ? `Last backup ${drvAgo(last)}.` : 'Connected. The first backup starts shortly.';
+  st.textContent = DRIVE.pairing ? (DRIVE.needCode ? 'Signed in at Google. Paste the code the sign-in page showed you to finish.' : 'Waiting for Google… Finish signing in on the page that opened, then come back here. If that page didn’t open or you closed it, tap Start sign-in again.') : paused ? (wk ? 'Stopped: Drive access was removed. Reconnect to continue.' : 'Paused: Google sign-in has run out. Sign in to continue.') : DRIVE.running ? 'Backing up…' : DRIVE.err ? DRIVE.err : last ? `Last backup ${drvAgo(last)}.` : 'Connected. The first backup starts shortly.';
 }
 async function driveConnect() {
   const first = !drv.on();
@@ -2187,8 +2189,8 @@ function driveConnected(first) {
   $('driveItem').onclick = openDlg;
   $('driveCodeRow').onsubmit = e => {
     e.preventDefault();
-    const c = $('driveCode').value.replace(/\D/g, '');
-    if (c.length !== 8) { DRIVE.codeErr = 'The code has 8 digits.'; renderDrive(); return; }
+    const c = $('driveCode').value.toUpperCase().replace(/O/g, '0').replace(/[IL]/g, '1').replace(/[^0-9A-Z]/g, '');
+    if (c.length !== 10) { DRIVE.codeErr = 'The code has 10 letters and numbers, like 7K3QM-9XD2A. Paste it from the sign-in page.'; renderDrive(); return; }
     DRIVE.code = c; DRIVE.codeErr = ''; $('driveCode').value = ''; renderDrive(); DRIVE.kick && DRIVE.kick();
   };
   window.addEventListener('storage', e => { if (e.key === 'drive.done' && DRIVE.kick) DRIVE.kick(); });

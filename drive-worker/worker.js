@@ -13,8 +13,8 @@
      browser that signed in is sent back to the app's own site with a one-time code. To collect the device key, the
      app must send both the verifier and that code. So whoever started a sign-in also needs the code from the browser
      that finished it: someone who sends you a sign-in link of their own gets nothing, because the code reaches only
-     you. On a computer the app picks the code up by itself; in an iPhone home-screen app you type it in once.
-     Wrong codes are limited to 3 tries.
+     you. On a computer the app picks the code up by itself; in an iPhone home-screen app you paste it in once.
+     The code has 10 characters (50 bits), so it can't be guessed; wrong codes are also limited to 3 tries.
 
    Endpoints
      GET  /auth/start?id=…&ret=…        send the user to Google (ret: the app's sign-in-finished page)
@@ -27,7 +27,10 @@ const SCOPE = 'https://www.googleapis.com/auth/drive.file';
 const PAIR_TTL = 15 * 60;            // seconds a sign-in may take
 const KEEP_TTL = 5 * 60;             // a collected result can be collected again for this long (a reply lost on the way)
 const TRIES = 3;                     // wrong codes allowed before the sign-in is thrown away
-const ID_RE = /^[A-Za-z0-9_-]{32,128}$/, CODE_RE = /^\d{8}$/;
+const ID_RE = /^[A-Za-z0-9_-]{32,128}$/, CODE_RE = /^[0-9A-HJKMNP-TV-Z]{10}$/;
+const ABC = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';   // Crockford base32: no I, L, O or U
+/* 10 characters = 50 bits: far too many to guess, however many guesses get past the try counter at once. */
+const normCode = c => String(c || '').toUpperCase().replace(/O/g, '0').replace(/[IL]/g, '1').replace(/[^0-9A-Z]/g, '');
 const norm = s => s.trim().replace(/\/+$/, '').toLowerCase();
 
 export default {
@@ -75,14 +78,14 @@ export default {
         if (!String(t.scope || '').split(' ').includes(SCOPE)) { await hold({ error: 'scope' }); return back({ error: 'scope' }); }
         if (!t.refresh_token) { await hold({ error: 'no_refresh' }); return back({ error: 'no_refresh' }); }
         // The lasting permission waits here, short-lived, until the app collects it with the code; an abandoned sign-in expires.
-        const pin = String(100000000 + rnd32() % 100000000).slice(1);
+        const pin = [...crypto.getRandomValues(new Uint8Array(10))].map(b => ABC[b & 31]).join('');
         await hold({ key: rand(48), rt: t.refresh_token, access_token: t.access_token, expires_in: t.expires_in, pin: await sha(pin + st.id), tries: 0 });
         return back({ code: pin });
       }
 
       if (req.method === 'POST' && url.pathname === '/pair') {
         if (!okOrigin) return json({ error: 'origin' }, 403);
-        const { verifier, code } = await req.json().catch(() => ({}));
+        const { verifier, code: raw } = await req.json().catch(() => ({})), code = normCode(raw);
         if (!ID_RE.test(verifier || '')) return json({ error: 'bad_pair' }, 400);
         const id = await sha(verifier), v = await KV.get('pair:' + id);
         if (!v) return json({ pending: true });
@@ -135,7 +138,6 @@ async function google(params) {
 const b64u = b => btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const unb64u = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
 function rand(n = 32) { const b = new Uint8Array(n); crypto.getRandomValues(b); return b64u(b); }
-function rnd32() { const b = new Uint32Array(1); crypto.getRandomValues(b); return b[0]; }
 async function sha(s) { const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)); return [...new Uint8Array(d)].map(b => b.toString(16).padStart(2, '0')).join(''); }
 async function hmacKey(env) { return crypto.subtle.importKey('raw', new TextEncoder().encode('observer-drive-state|' + env.GOOGLE_CLIENT_SECRET), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign', 'verify']); }
 async function sign(env, o) {
