@@ -69,7 +69,7 @@ Once it's set up, **⚙ → Google Drive** in the app saves every survey to an *
 - Backups only run while the app is open, because the surveys live on the device.
 - The app asks only for access to files it creates (`drive.file`). It can't see anything else in your Drive.
 - If a backup file is deleted or binned in Drive, the app makes a fresh one. Using a second device, or disconnecting and reconnecting, reuses the existing files instead of making duplicates.
-- **Disconnect** stops backups and removes the app's access. Files already in Drive stay there, and deleting a survey in the app doesn't delete its backup.
+- **Disconnect** stops backups on that device. Other devices signed in to the same Google account carry on. Files already in Drive stay there, and deleting a survey in the app doesn't delete its backup. To remove the app's access everywhere, use **Security → Third-party connections** in your Google Account.
 
 There are two ways to run it. **With the small Cloudflare helper (recommended)** you sign in once on each device and it keeps working. **Without it**, Google's sign-in for a browser app lasts an hour, so the app shows **Drive backup is paused · Sign in** and needs a tap to carry on. The helper is a free Cloudflare Worker (`drive-worker/worker.js` in this repo): it keeps the lasting Google permission and hands the app short passes. Photos and survey files go straight from the device to Drive, never through it.
 
@@ -99,7 +99,9 @@ There are two ways to run it. **With the small Cloudflare helper (recommended)**
    - `ALLOWED_ORIGINS` (Text): the app's address, for example `https://chrisplange.github.io`. Separate several with commas.
 6. Add `https://YOUR-WORKER.workers.dev/auth/callback` to the client's **Authorized redirect URIs** in Google Cloud (Step 1.4).
 
-The free plan allows 100,000 requests and 1,000 stored writes a day. Each backup uses a request or two, and each sign-in uses three writes.
+The free plan allows 100,000 requests and 1,000 stored writes a day. Each backup uses a request or two, and each sign-in uses about five writes.
+
+Only the app's own page can start a sign-in (the helper checks which site sent it), and only the device that started it can collect the result. A link or another website can't connect someone's Drive to a stranger. If you change the helper's code, paste the new `drive-worker/worker.js` into **Edit code** and click **Deploy** again.
 
 ### Step 3: Turn it on in the app
 
