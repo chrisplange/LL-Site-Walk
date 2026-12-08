@@ -3,7 +3,7 @@
    Everything is saved on the device first (IndexedDB), so it works with no signal. When the app is hosted with
    its sync server (_worker.js on Cloudflare), surveys also sync to the signed-in person's account. */
 
-const APP_VERSION = '2.6.5';
+const APP_VERSION = '2.7.0';
 /* Report header/footer text. Set `site` to a web address to show it in the footer. */
 const BRAND = { name: 'Observer', tagline: 'Site survey report', site: '', logo: 'brand/ll-logo.svg' };
 
