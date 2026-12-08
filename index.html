@@ -14,6 +14,7 @@
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="icon" type="image/png" href="icons/icon-192.png">
 <link rel="preload" href="fonts/inter-var.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/TimelessSerif-Medium.woff2" as="font" type="font/woff2" crossorigin>
 <script>
 /* Theme: same scheme as Hoplite. observer.theme = auto | linen | dark → <html data-theme="linen|dark">. Linen is the default. */
 (function () {
@@ -26,14 +27,23 @@
   }
   apply();
   if (mq) (mq.addEventListener ? mq.addEventListener('change', function () { if (t === 'auto') apply(); }) : mq.addListener(function () { if (t === 'auto') apply(); }));
-  window.observerTheme = { get: function () { return t; }, set: function (v) { t = v; try { localStorage.setItem(KEY, v); } catch (e) {} apply(); } };
+  window.observerTheme = { get: function () { return t; }, set: function (v) { t = v; try { localStorage.setItem(KEY, v); } catch (e) {}
+    var still = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (document.startViewTransition && !still) document.startViewTransition(apply); else apply(); } };
 })();
+  document.addEventListener('DOMContentLoaded', function () {
+    var b = document.getElementById('brandMark'); if (!b) return;
+    var blink = function () { b.classList.add('blink'); setTimeout(function () { b.classList.remove('blink'); }, 160); };
+    setTimeout(blink, 900); b.addEventListener('click', blink);
+  });
 </script>
 <style>
 /* Observer — Swiss-structured UI on Hoplite's Linen / Dark tokens.
    Layout: one-column field tool. Survey list → survey (plan with numbered pins, stop log, full-screen stop editor).
    Theme: <html data-theme="linen|dark">, chosen in Appearance (localStorage observer.theme = auto | linen | dark). */
 @font-face{font-family:"Inter";src:url(fonts/inter-var.woff2) format("woff2");font-weight:100 900;font-style:normal;font-display:swap}
+/* Wordmark only. Timeless Serif, Timeless Free Font License: see fonts/TimelessSerif-LICENSE.pdf */
+@font-face{font-family:"Timeless Serif";src:url(fonts/TimelessSerif-Medium.woff2) format("woff2");font-weight:500;font-style:normal;font-display:block}
 :root,[data-theme="linen"]{
   color-scheme:light;
   --window:#eeebe7; --content:#f6f4f1; --elevated:#fcfbf9; --sheet:#fcfbf9;
@@ -84,15 +94,19 @@ button{cursor:pointer;-webkit-tap-highlight-color:transparent}
 .topbar.brandbar{background:var(--brandbar);border-bottom-color:var(--brandbar-line)}
 .topbar .in{max-width:900px;margin:0 auto;display:flex;align-items:center;gap:12px;min-height:52px;
   padding-left:max(20px,env(safe-area-inset-left,0px));padding-right:max(20px,env(safe-area-inset-right,0px))}
-.brand{display:inline-flex;align-items:center;gap:9px;font-weight:700;font-size:17px;letter-spacing:-.025em;color:var(--label)}
-.brand::before{content:"";width:9px;height:9px;background:var(--accent);flex:none}
+.brand{display:inline-flex;align-items:center;gap:8px;font-family:"Timeless Serif",Georgia,"Times New Roman",serif;font-weight:500;font-size:21px;letter-spacing:-.01em;line-height:1;color:var(--label);flex:none}
+.brand .eye{width:22px;height:14px;flex:none;color:var(--label);overflow:visible}
+.brand .eye .lid{transform-origin:12px 8px;transition:transform .14s var(--ease)}
+.brand .eye .iris{transition:transform .32s var(--ease)}
+@media (hover:hover){.brand:hover .eye .iris{transform:translateX(2px)}}
+.brand.blink .eye .lid{transform:scaleY(.08)}
 .llmark{flex:none;display:block;width:37px;height:25px;background:var(--logo);opacity:.92;
   -webkit-mask:url(brand/ll-logo.svg) center/contain no-repeat;mask:url(brand/ll-logo.svg) center/contain no-repeat}
 .brandsep{width:1px;height:22px;background:var(--sep);flex:none}
 .back{background:none;border:0;color:var(--label);font-weight:600;font-size:16px;padding:8px 10px 8px 0;min-height:44px;display:inline-flex;align-items:center;gap:4px;transition:opacity var(--t) var(--ease)}
 .back::before{content:"";width:9px;height:9px;border-left:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg);margin-right:4px}
 @media (hover:hover){.back:hover{opacity:.7}}
-.chip{margin-left:auto;display:inline-flex;align-items:center;gap:7px;font-size:12px;font-weight:500;letter-spacing:0;padding:4px 0;color:var(--label3);white-space:nowrap}
+.chip{margin-left:auto;min-width:0;overflow:hidden;text-overflow:ellipsis;display:inline-flex;align-items:center;gap:7px;font-size:12px;font-weight:500;letter-spacing:0;padding:4px 0;color:var(--label3);white-space:nowrap}
 .chip::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--ok);flex:none}
 .chip:empty::before{display:none}
 .chip.off{color:var(--orange)}
@@ -373,7 +387,55 @@ body.editing{overflow:hidden}
   @keyframes up{from{transform:translateY(16px);opacity:.4}}
   @keyframes fadeup{from{transform:translate(-50%,8px);opacity:0}}
 }
-@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+/* ---------- small screens: no clipped or crowded text ---------- */
+.listhead .lh-title{min-width:0;flex:1}
+#svName{text-overflow:ellipsis}
+.sheet .top .n{white-space:nowrap;flex:none}
+.sheet .top .when{min-width:0;flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dims .field{padding:10px 6px;font-size:14px}
+@media (max-width:560px){
+  h1.pg{font-size:34px}
+  #svName{font-size:26px}
+  .listhead .lh-title{flex:1 1 100%}
+  .listhead .btn{flex:1 1 0}
+}
+@media (max-width:374px){
+  .photorow{flex-wrap:wrap}
+  .photorow .btn{flex:1 1 calc(50% - 3px)}
+  .photorow .issuebox{flex:1 1 100%}
+}
+@media (max-width:400px){
+  .sheet .top .when{font-size:11px}
+  .dims .field{font-size:13px}
+  .topbar .in{gap:10px}
+}
+@media (max-width:340px){.chip{font-size:11px}.brandsep{display:none}}
+
+/* ---------- motion: ease in and out, cubic-bezier(.4,0,.2,1) ---------- */
+.chip,.chip::before{transition:color var(--t) var(--ease),background-color var(--t) var(--ease)}
+.syncline button,.banner > button:not(.btn){transition:opacity var(--t) var(--ease)}
+@media (hover:hover){.syncline button:hover,.banner > button:not(.btn):hover{opacity:.65}}
+.pin span{transition:transform var(--t) var(--ease),background-color var(--t) var(--ease),color var(--t) var(--ease)}
+.photos button img{transition:transform .3s var(--ease),opacity var(--t) var(--ease)}
+@media (hover:hover){.photos button:hover img{transform:scale(1.04)}}
+.photos button:active img{opacity:.8}
+.check input,.choice input,.issuebox input{transition:transform var(--t) var(--ease)}
+.check:active input,.choice label:active input,.issuebox:active input{transform:scale(.9)}
+.stop:active,.scard:active{transition-duration:.06s}
+@media (prefers-reduced-motion:no-preference){
+  #listView .wrap,#surveyView .wrap{animation:rise .26s var(--ease)}
+  .banner,#newForm,.syncline,.emptycard{animation:rise var(--t) var(--ease)}
+  details.settings[open] .in{animation:rise .22s var(--ease)}
+  .modal{animation:fade var(--t) var(--ease)}
+  .lightbox{animation:fade .2s var(--ease)}
+  .lightbox .stage img{animation:fade .24s var(--ease)}
+  .photos button{animation:pop .22s var(--ease)}
+  @keyframes rise{from{transform:translateY(6px);opacity:0}}
+  @keyframes fade{from{opacity:0}}
+  @keyframes pop{from{transform:scale(.94);opacity:0}}
+  ::view-transition-old(root),::view-transition-new(root){animation-duration:.24s;animation-timing-function:cubic-bezier(.4,0,.2,1)}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
 </head>
 <body>
@@ -381,7 +443,7 @@ body.editing{overflow:hidden}
 <!-- ============ SURVEY LIST ============ -->
 <div id="listView">
   <header class="topbar brandbar"><div class="in">
-    <span class="brand">Observer</span>
+    <span class="brand" id="brandMark"><svg class="eye" viewBox="0 0 24 16" aria-hidden="true"><g class="lid"><path d="M1.2 8C4.6 3 8 1.2 12 1.2S19.4 3 22.8 8C19.4 13 16 14.8 12 14.8S4.6 13 1.2 8Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><g class="iris"><circle cx="12" cy="8" r="3.4" fill="currentColor"/><circle cx="13.2" cy="6.8" r=".9" fill="var(--brandbar)"/></g></g></svg>Observer</span>
     <span class="chip" id="netChip">Checking…</span>
     <span class="brandsep" aria-hidden="true"></span>
     <span class="llmark" role="img" aria-label="Lumber &amp; Light"></span>
@@ -389,8 +451,8 @@ body.editing{overflow:hidden}
   <main class="wrap">
     <div class="banner" id="signinBanner" hidden><p>Your team sign-in has expired, so this device can't sync or get app updates. Surveys still work and are saved here.</p><button id="signinGo" class="btn primary">Sign in</button></div>
     <div class="banner" id="installBanner" hidden><p id="installText"></p><button id="installGo" class="btn primary" hidden>Install</button><button id="installX" aria-label="Dismiss">✕</button></div>
-    <div class="row">
-      <div style="min-width:0;flex:1">
+    <div class="row listhead">
+      <div class="lh-title">
         <h1 class="pg">Surveys</h1>
         <p class="sub" id="listSub">Saved on this phone. Works without a signal.</p>
       </div>
