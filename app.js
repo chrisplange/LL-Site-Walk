@@ -3,7 +3,7 @@
    Everything is saved on the device first (IndexedDB), so it works with no signal. When the app is hosted with
    its sync server (_worker.js on Cloudflare), surveys also sync to the signed-in person's account. */
 
-const APP_VERSION = '2.7.0';
+const APP_VERSION = '2.7.1';
 /* Report header/footer text. Set `site` to a web address to show it in the footer. */
 const BRAND = { name: 'Observer', tagline: 'Site survey report', site: '', logo: 'brand/ll-logo.svg' };
 
@@ -240,7 +240,7 @@ $('newForm').addEventListener('submit', async (e) => {
   const surveyor = $('nsSurveyor').value.trim(); ls.set('surveyor', surveyor);
   const now = new Date().toISOString();
   const noMap = $('nsModeNoPlan').checked;
-  const s = { id: uid(), name, surveyor, createdAt: now, updatedAt: now, mapId: null, mapW: 0, mapH: 0, sheets: [], sheetId: null, noMap, gps: true };
+  const s = { id: uid(), name, surveyor, createdAt: now, updatedAt: now, mapId: null, mapW: 0, mapH: 0, sheets: [], sheetId: null, noMap, gps: false };
   try { await idb.put('surveys', s); } catch (err) { return toast(storageMsg(err)); }
   $('newForm').hidden = true; $('nsName').value = ''; $('nsModePlan').checked = true;
   openSurvey(s.id);
@@ -688,7 +688,7 @@ function renderStops() {
 function renderSettings(full) {
   const s = S.cur;
   if (full || document.activeElement !== $('setSurveyor')) $('setSurveyor').value = s.surveyor || '';
-  $('setGps').checked = s.gps !== false;
+  $('setGps').checked = s.gps === true;
   $('replaceMap').textContent = s.mapId ? 'Replace this sheet' : 'Load plan';
   $('shareBox').hidden = !SYNC.available || !!s.readonly;
   $('setPublic').checked = !!s.public;
@@ -764,7 +764,7 @@ async function createStop(x, y, kind) {
   if (kind && x != null) S.land = { id: st.id, kind };
   S.selId = st.id; renderSurvey(); openSheet();
   $('sZone').focus();
-  if (S.cur.gps !== false && navigator.geolocation) {
+  if (S.cur.gps === true && navigator.geolocation) {
     navigator.geolocation.getCurrentPosition(async pos => {
       const cur = S.stops.find(p => p.id === st.id); if (!cur) return;
       cur.gps = { lat: +pos.coords.latitude.toFixed(6), lon: +pos.coords.longitude.toFixed(6), acc: Math.round(pos.coords.accuracy) };
@@ -828,7 +828,7 @@ function backToPlan() {
 }
 
 function renderGps(p) {
-  $('sGps').textContent = p.gps ? `GPS ${p.gps.lat}, ${p.gps.lon} (±${p.gps.acc} m)` : (S.cur.gps !== false ? 'GPS: waiting for a fix (optional)' : '');
+  $('sGps').textContent = p.gps ? `GPS ${p.gps.lat}, ${p.gps.lon} (±${p.gps.acc} m)` : (S.cur.gps === true ? 'GPS: waiting for a fix (optional)' : '');
 }
 function renderSheet(full) {
   const p = sel(); if (!p) { $('sheet').hidden = true; document.body.classList.remove('editing'); return; }
