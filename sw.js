@@ -1,6 +1,6 @@
 /* Observer service worker: caches the whole app so it opens with no signal.
    To ship an update, change VERSION; phones pick it up the next time they open the app online. */
-const VERSION = 'observer-2.5.0';
+const VERSION = 'observer-2.5.1';
 const ASSETS = [
   './', './index.html', './app.js', './manifest.webmanifest',
   './vendor/pdf.min.js', './vendor/pdf.worker.min.js', './vendor/jspdf.umd.min.js', './vendor/pdf-lib.min.js',
@@ -8,11 +8,15 @@ const ASSETS = [
   './brand/ll-logo.svg', './fonts/inter-var.woff2'
 ];
 /* Some hosts (Cloudflare Pages) redirect /index.html to /. Browsers refuse to open a page from a
-   cached redirect, so every file is stored as a clean, non-redirected copy. */
-const clean = r => r.redirected ? r.blob().then(b => new Response(b, { status: r.status, statusText: r.statusText, headers: r.headers })) : r;
+   cached redirect, so every file is stored as a clean, non-redirected copy. A redirect that lands on the wrong
+   kind of file (a sign-in page in place of app.js) fails the install, so the working copy stays. */
+const KIND = { js: 'javascript', html: 'html', webmanifest: 'json', png: 'image/png', svg: 'image/svg', woff2: 'font' };
+const kindOk = (a, r) => { const want = KIND[(a.match(/\.(\w+)$/) || [, 'html'])[1]]; return !want || (r.headers.get('content-type') || '').includes(want); };
+const clean = (r, a) => !r.redirected ? r : a && !kindOk(a, r) ? Promise.reject(new Error(a + ' redirected to ' + r.url))
+  : r.blob().then(b => new Response(b, { status: r.status, statusText: r.statusText, headers: r.headers }));
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(VERSION).then(c => Promise.all(ASSETS.map(a =>
-    fetch(a, { cache: 'reload' }).then(r => { if (!r.ok) throw new Error(a + ' ' + r.status); return clean(r); }).then(r => c.put(a, r))
+    fetch(a, { cache: 'reload' }).then(r => { if (!r.ok) throw new Error(a + ' ' + r.status); return clean(r, a); }).then(r => c.put(a, r))
   ))).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', e => {

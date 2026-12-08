@@ -47,25 +47,36 @@ function loadImg(src) {
 }
 /* Downscale + re-encode a picked image. <img> decoding applies the photo's EXIF rotation. */
 async function shrink(file, max = 2048, q = 0.82) {
-  const u = URL.createObjectURL(file);
+  const u = URL.createObjectURL(file); let c = null;
   try {
     const im = await loadImg(u);
     let s = Math.min(1, max / Math.max(im.naturalWidth, im.naturalHeight));
     const px = im.naturalWidth * im.naturalHeight * s * s;
     if (px > 16e6) s *= Math.sqrt(16e6 / px);
-    const c = document.createElement('canvas');
+    c = document.createElement('canvas');
     c.width = Math.round(im.naturalWidth * s); c.height = Math.round(im.naturalHeight * s);
-    const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+    const ctx = ctx2d(c); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
     ctx.drawImage(im, 0, 0, c.width, c.height);
     const b = await new Promise(r => c.toBlob(r, 'image/jpeg', q));
     if (!b) throw new Error('That image could not be processed');
     return { blob: b, w: c.width, h: c.height };
-  } finally { URL.revokeObjectURL(u); }
+  } finally { URL.revokeObjectURL(u); dropCanvas(c); }
 }
 
 /* Room dimensions: stored as typed on the stop (p.dims = {w, d, h}); a bare number is read as feet. */
 const DIM_KEYS = [['w', 'Width', 'W'], ['d', 'Depth', 'D'], ['h', 'Ceiling', 'Clg']];
-const dimVal = v => { v = String(v || '').trim(); return /^\d+(\.\d+)?$/.test(v) ? v + "'" : v; };
+/* Shown as 24' or 24' 6": reads 24, .5, 12,5, 24', 24' 6", 24'6, 24 6, 24-6, 24ft 6in, 6in. Anything else stays as typed. */
+const DIM_N = '(\\d+(?:\\.\\d*)?|\\.\\d+)', DIM_FT = `(?:'|ft\\.?|feet|foot)`, DIM_IN = '(?:"|in\\.?|inch(?:es)?)';
+const DIM_RES = [new RegExp(`^${DIM_N}\\s*${DIM_FT}?$`), new RegExp(`^(\\d+)(?:\\s*${DIM_FT}\\s*-?|\\s*-|\\s)\\s*${DIM_N}\\s*${DIM_IN}?$`), new RegExp(`^${DIM_N}\\s*${DIM_IN}$`)];
+const dimVal = v => {
+  v = String(v || '').trim();
+  const t = v.toLowerCase().replace(/[’′‘]/g, "'").replace(/[”″“]|''/g, '"').replace(/(\d),(\d)/g, '$1.$2'), n = x => String(+x);
+  let m;
+  if ((m = t.match(DIM_RES[0]))) return n(m[1]) + "'";
+  if ((m = t.match(DIM_RES[1])) && +m[2] < 12) return `${n(m[1])}' ${n(m[2])}"`;
+  if ((m = t.match(DIM_RES[2]))) return n(m[1]) + '"';
+  return v;
+};
 const hasDims = p => !!(p && p.dims && DIM_KEYS.some(([k]) => p.dims[k]));
 /* Short: "W 24' × D 18' · Clg 9'"; long: "Width 24' × Depth 18' · Ceiling 9'" */
 function dimsText(p, long) {
@@ -87,14 +98,16 @@ function openDB() {
       if (!d.objectStoreNames.contains('stops')) d.createObjectStore('stops', { keyPath: 'id' }).createIndex('surveyId', 'surveyId');
       if (!d.objectStoreNames.contains('blobs')) d.createObjectStore('blobs', { keyPath: 'id' });
     };
-    r.onsuccess = () => res(r.result);
-    r.onerror = () => rej(r.error);
+    r.onsuccess = () => { const d = r.result; d.onclose = () => { dbp = null; }; d.onversionchange = () => { d.close(); dbp = null; }; res(d); };
+    r.onerror = () => { dbp = null; rej(r.error); };
   });
   return dbp;
 }
 function done(r) { return new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); }
-async function os(name, mode = 'readonly') {
-  const d = await openDB(); const t = d.transaction(name, mode);
+/* A closed connection (iOS can drop it in the background) is reopened once. */
+async function os(name, mode = 'readonly', again) {
+  const d = await openDB(); let t;
+  try { t = d.transaction(name, mode); } catch (e) { if (again || e.name !== 'InvalidStateError') throw e; if (dbp && await dbp.catch(() => null) === d) dbp = null; return os(name, mode, true); }
   const s = t.objectStore(name);
   if (mode === 'readwrite') s._done = new Promise((res, rej) => { t.oncomplete = res; t.onerror = () => rej(t.error); t.onabort = () => rej(t.error || new Error('Save was interrupted')); });
   return s;
@@ -130,6 +143,10 @@ function hydrate(root) {
 /* ---------------- state ---------------- */
 const S = { surveys: [], cur: null, stops: [], selId: null, armed: false, moving: null, zoom: 1, lastZone: '' };
 const sel = () => S.stops.find(p => p.id === S.selId);
+/* Long tasks (report, export, photos, plan loading) that a version update must not cut short. */
+let BUSY = 0;
+async function whileBusy(fn) { BUSY++; try { return await fn(); } finally { BUSY--; idleCheck(); } }
+function idleCheck() { if (!BUSY) setTimeout(applyUpdate, 300); }
 function show(view) { $('listView').hidden = view !== 'list'; $('surveyView').hidden = view !== 'survey'; window.scrollTo(0, 0); }
 /* Save the open survey. `changed` = false for view-only changes (which sheet is showing), so they don't count as edits. */
 async function touch(changed = true) {
@@ -296,10 +313,8 @@ function renderSurvey(full) {
   if (S.selId) renderSheet(false);
 }
 
-let nameT;
 $('svName').addEventListener('input', () => {
-  clearTimeout(nameT);
-  nameT = setTimeout(() => { if (S.cur) { S.cur.name = $('svName').value.trim(); touch(); } }, 500);
+  debounce('name', () => { if (S.cur) { S.cur.name = $('svName').value.trim(); touch(); } }, 500);
 });
 
 function renderMap() {
@@ -372,6 +387,8 @@ const DETAIL = { docs: new Map(), task: null, t: 0, gen: 0 };
 const DETAIL_MAX_PX = 6e6; // per redraw; keeps phones well inside their canvas memory limits
 function scheduleDetail() { clearTimeout(DETAIL.t); DETAIL.t = setTimeout(renderDetail, 160); }
 function dropCanvas(c) { if (!c) return; c.width = c.height = 0; c.remove(); } // frees the memory right away on iPhone
+/* getContext returns null once iOS's canvas memory budget is used up */
+function ctx2d(c) { const x = c.getContext('2d'); if (!x) { dropCanvas(c); throw new Error('the device ran out of memory for images'); } return x; }
 async function sheetPdfPage(sh) {
   let d = DETAIL.docs.get(sh.pdfId);
   if (!d) {
@@ -404,13 +421,14 @@ async function renderDetail() {
   const cur = inner.querySelector('canvas.detail');
   if (cur && Math.abs(+cur.dataset.iw - iw) < 1 && +cur.dataset.x0 <= Math.max(0, sr.left - ir.left) + 1 && +cur.dataset.y0 <= Math.max(0, sr.top - ir.top) + 1 &&
       +cur.dataset.x1 >= Math.min(iw, sr.right - ir.left) - 1 && +cur.dataset.y1 >= Math.min(ih, sr.bottom - ir.top) - 1) return; // already covers the screen
+  let c = null;
   try {
     const page = await sheetPdfPage(sh);
     if (gen !== DETAIL.gen) return;
     const v1 = page.getViewport({ scale: 1 }), vp = page.getViewport({ scale: (iw * k) / v1.width });
-    const c = document.createElement('canvas');
+    c = document.createElement('canvas');
     c.width = Math.max(1, Math.round((x1 - x0) * k)); c.height = Math.max(1, Math.round((y1 - y0) * k));
-    const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+    const ctx = ctx2d(c); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
     if (DETAIL.task) { try { DETAIL.task.cancel(); } catch (_) {} }
     DETAIL.task = page.render({ canvasContext: ctx, viewport: vp, transform: [1, 0, 0, 1, -x0 * k, -y0 * k] });
     await DETAIL.task.promise; DETAIL.task = null;
@@ -422,6 +440,7 @@ async function renderDetail() {
     inner.insertBefore(c, $('mapImg').nextSibling);
     dropCanvas(prev);
   } catch (e) {
+    if (c && !c.isConnected) dropCanvas(c); // a cancelled or failed redraw
     if (e && e.name === 'RenderingCancelledException') return;
     DETAIL.task = null; // anything else: stay on the picture, which is still usable
   }
@@ -493,10 +512,10 @@ function startMove() {
 async function finishMove(x, y) {
   const p = movingStop(); S.moving = null;
   if (!p) { renderSurvey(); return; }
-  const was = p.x == null;
+  const was = p.x == null, old = { x: p.x, y: p.y, sheetId: p.sheetId };
   p.x = x; p.y = y; p.sheetId = S.cur.sheetId;
   try { await saveStop(p); await touch(); toast(`Stop ${p.n} ${was ? 'placed on the plan' : 'moved'}`); }
-  catch (e) { toast(storageMsg(e)); }
+  catch (_) { Object.assign(p, old); } // not saved (saveStop showed why): keep the pin where it was
   renderSurvey();
 }
 function cancelMove() { S.moving = null; renderSurvey(); }
@@ -557,7 +576,7 @@ function renderSheetSettings(full) {
       ${n ? '' : `<button class="btn danger" data-del="${sh.id}">Remove</button>`}</div>`;
   }).join('') + `<div class="row"><button class="btn" id="setAddSheet">+ Add sheet</button></div>`;
   box.querySelectorAll('input[data-id]').forEach(inp => {
-    let t; inp.oninput = () => { clearTimeout(t); t = setTimeout(() => { const sh = sheetById(inp.dataset.id); if (!sh) return; sh.name = inp.value.trim() || 'Sheet'; touch(); renderMap(); renderStops(); }, 400); };
+    inp.oninput = () => debounce('sheet:' + inp.dataset.id, () => { const sh = S.cur && sheetById(inp.dataset.id); if (!sh) return; sh.name = inp.value.trim() || 'Sheet'; touch(); renderMap(); renderStops(); }, 400);
   });
   box.querySelectorAll('button[data-del]').forEach(b => twoTap(b, 'Remove', 'Tap again', async () => {
     const id = b.dataset.del, sh = sheetById(id); if (!sh) return;
@@ -569,10 +588,8 @@ function renderSheetSettings(full) {
   }));
   $('setAddSheet').onclick = () => { S.fileMode = 'add'; $('mapFile').click(); };
 }
-let survT;
 $('setSurveyor').addEventListener('input', () => {
-  clearTimeout(survT);
-  survT = setTimeout(() => { S.cur.surveyor = $('setSurveyor').value.trim(); ls.set('surveyor', S.cur.surveyor); touch(); $('svSurveyor').textContent = S.cur.surveyor ? 'Surveyor: ' + S.cur.surveyor : ''; }, 500);
+  debounce('surveyor', () => { if (!S.cur) return; S.cur.surveyor = $('setSurveyor').value.trim(); ls.set('surveyor', S.cur.surveyor); touch(); $('svSurveyor').textContent = S.cur.surveyor ? 'Surveyor: ' + S.cur.surveyor : ''; }, 500);
 });
 $('setGps').onchange = () => { S.cur.gps = $('setGps').checked; touch(); };
 $('setPublic').onchange = async () => {
@@ -593,7 +610,7 @@ async function deleteSurveyAction() {
   const s = S.cur; if (!s) return;
   try {
     flushSaves();
-    if (s.remote && !s.readonly) addPendingDelete(s.id);
+    if (!s.readonly && (s.remote || SYNC.available)) addPendingDelete(s.id); // also if its first upload may be in flight (a 404 clears it)
     await deleteLocal(s.id);
     toast(s.readonly ? 'Removed from this device' : s.remote ? 'Survey deleted on all your devices' : 'Survey deleted');
     showList();
@@ -613,33 +630,47 @@ async function createStop(x, y) {
     navigator.geolocation.getCurrentPosition(async pos => {
       const cur = S.stops.find(p => p.id === st.id); if (!cur) return;
       cur.gps = { lat: +pos.coords.latitude.toFixed(6), lon: +pos.coords.longitude.toFixed(6), acc: Math.round(pos.coords.accuracy) };
-      await saveStop(cur);
+      await saveStopQ(cur);
       if (S.selId === cur.id) renderGps(cur);
     }, () => {}, { enableHighAccuracy: true, timeout: 20000, maximumAge: 30000 });
   }
 }
+/* Throws (after showing the error) so callers know the stop was not written. */
 async function saveStop(st) {
-  if (S.cur?.readonly) return;
+  if (S.cur?.readonly && S.cur.id === st.surveyId) return;
+  try { await idb.put('stops', JSON.parse(JSON.stringify(st))); }
+  catch (e) { $('sSaved').textContent = 'Not saved'; toast(storageMsg(e)); throw e; }
+  if (S.selId === st.id) $('sSaved').textContent = 'Saved on this phone';
+  if (S.cur && S.cur.id === st.surveyId) touch(); else touchClosed(st.surveyId);
+}
+const saveStopQ = st => saveStop(st).catch(() => {}); // fire-and-forget: the error is already shown
+/* Mark a survey that is no longer open as edited (e.g. a photo finished saving after Back). */
+async function touchClosed(id) {
   try {
-    await idb.put('stops', JSON.parse(JSON.stringify(st)));
-    if (S.selId === st.id) $('sSaved').textContent = 'Saved on this phone';
-    touch();
-  } catch (e) { $('sSaved').textContent = 'Not saved'; toast(storageMsg(e)); }
+    const r = await idb.get('surveys', id); if (!r || r.readonly) return;
+    r.updatedAt = new Date().toISOString(); r.seq = (r.seq || 0) + 1;
+    await idb.put('surveys', r); scheduleSync(5000);
+  } catch (e) { toast(storageMsg(e)); }
 }
 const pending = new Map();
 function schedule(st) {
   clearTimeout(pending.get(st.id));
   $('sSaved').textContent = 'Saving…';
-  pending.set(st.id, setTimeout(() => { pending.delete(st.id); saveStop(st); }, 400));
+  pending.set(st.id, setTimeout(() => { pending.delete(st.id); saveStopQ(st); }, 400));
 }
 function flushSaves() {
+  flushLater();
   const done = [];
   for (const [id, t] of pending) {
     clearTimeout(t); pending.delete(id);
-    const st = S.stops.find(p => p.id === id); if (st) done.push(saveStop(st));
+    const st = S.stops.find(p => p.id === id); if (st) done.push(saveStopQ(st));
   }
   return Promise.all(done);
 }
+/* Debounced survey-field saves (name, surveyor, sheet names), keyed so flushSaves can run them now. */
+const later = new Map();
+function debounce(key, fn, ms) { clearTimeout(later.get(key)?.t); later.set(key, { fn, t: setTimeout(() => { later.delete(key); fn(); }, ms) }); }
+function flushLater() { for (const [k, v] of later) { clearTimeout(v.t); later.delete(k); v.fn(); } }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushSaves(); });
 window.addEventListener('pagehide', flushSaves);
 
@@ -731,21 +762,30 @@ twoTap($('sDel'), 'Delete stop', 'Tap again to delete', async () => {
 });
 
 /* ---------------- photos ---------------- */
+/* Keeps going if the stop or survey is closed meanwhile: photos land on the stop they were taken for. */
 async function addPhotos(files) {
-  const p = sel(); if (!p || !files.length) return;
+  const p = sel(), s = S.cur; if (!p || !files.length) return;
   const st = $('sStatus'); let ok = 0, bad = 0;
-  for (const f of files) {
-    st.className = 'status'; st.textContent = `Saving photo ${ok + bad + 1} of ${files.length}…`;
-    try {
-      const { blob } = await shrink(f, 2048, 0.82);
-      const id = await putBlob(blob);
-      p.photos = [...(p.photos || []), id];
-      await saveStop(p); ok++;
+  return whileBusy(async () => {
+    for (const f of files) {
+      st.className = 'status'; st.textContent = `Saving photo ${ok + bad + 1} of ${files.length}…`;
+      let id = null;
+      try {
+        const { blob } = await shrink(f, 2048, 0.82);
+        id = await putBlob(blob);
+        p.photos = [...(p.photos || []), id];
+        await saveStop(p); ok++;
+      } catch (e) {
+        bad++; st.className = 'status err'; st.textContent = storageMsg(e);
+        if (id) { p.photos = p.photos.filter(x => x !== id); try { await idb.del('blobs', id); } catch (_) {} } // no orphan blob
+        continue;
+      }
+      if (S.cur !== s) { const live = S.cur && S.stops.find(x => x.id === p.id); if (live && live !== p) live.photos = [...new Set([...(live.photos || []), id])]; continue; } // survey reopened: keep its copy of the stop in step
       renderSheet(false); renderStops(); $('cPhotos').textContent = S.stops.reduce((a, x) => a + (x.photos?.length || 0), 0);
-    } catch (e) { bad++; st.className = 'status err'; st.textContent = storageMsg(e); }
-  }
-  if (!bad) { st.className = 'status ok'; st.textContent = `${ok} photo${ok === 1 ? '' : 's'} saved on this phone.`; }
-  return ok;
+    }
+    if (!bad) { st.className = 'status ok'; st.textContent = `${ok} photo${ok === 1 ? '' : 's'} saved on this phone.`; }
+    return ok;
+  });
 }
 $('sCam').onclick = () => $('camFile').click();
 $('sLib').onclick = () => $('libFile').click();
@@ -780,10 +820,10 @@ $('lbName').addEventListener('input', () => {
   const id = p.photos[lbIdx], v = $('lbName').value.trim();
   p.captions = p.captions || {};
   if (v) p.captions[id] = v; else delete p.captions[id];
-  clearTimeout(lbNameT); lbNameT = setTimeout(() => { saveStop(p); renderSheet(false); }, 400);
+  clearTimeout(lbNameT); lbNameT = setTimeout(() => { saveStopQ(p); renderSheet(false); }, 400);
 });
 $('lbName').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('lbName').blur(); } });
-$('lbName').addEventListener('blur', () => { const p = sel(); if (p) { clearTimeout(lbNameT); saveStop(p); renderSheet(false); } });
+$('lbName').addEventListener('blur', () => { const p = sel(); if (p) { clearTimeout(lbNameT); saveStopQ(p); renderSheet(false); } });
 $('lbClose').onclick = () => { $('lbName').blur(); setArrowMode(false); $('lb').hidden = true; setTimeout(applyUpdate, 300); };
 /* Size the photo (and its arrow layer) to fit the viewer */
 function lbFit() {
@@ -968,8 +1008,8 @@ async function renderPdfPage(pdf, n, maxSide) {
   const vp = page.getViewport({ scale });
   const c = document.createElement('canvas');
   c.width = Math.round(vp.width); c.height = Math.round(vp.height);
-  const ctx = c.getContext('2d'); ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, c.width, c.height);
-  await page.render({ canvasContext: ctx, viewport: vp }).promise;
+  const ctx = ctx2d(c); ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, c.width, c.height);
+  try { await page.render({ canvasContext: ctx, viewport: vp }).promise; } catch (e) { dropCanvas(c); throw e; } finally { page.cleanup(); }
   return c;
 }
 function busy(msg) {
@@ -977,10 +1017,11 @@ function busy(msg) {
   P.innerHTML = `<div class="empty"><h2>${esc(msg)}</h2><p class="sub">Large plan sets can take a few seconds.</p></div>`;
 }
 async function pdfSheetBlob(pdf, n) {
-  const c = await renderPdfPage(pdf, n, 4096);
+  const c = await renderPdfPage(pdf, n, 4096), w = c.width, h = c.height;
   const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.88));
+  dropCanvas(c);
   if (!blob) throw new Error('The sheet could not be converted');
-  return { blob, w: c.width, h: c.height };
+  return { blob, w, h };
 }
 async function addPdfPages(pdf, pages, labels, base, file) {
   const items = []; let k = 0;
@@ -989,7 +1030,7 @@ async function addPdfPages(pdf, pages, labels, base, file) {
     const r = await pdfSheetBlob(pdf, n);
     items.push({ ...r, name: (labels && labels[n - 1]) || (pdf.numPages > 1 ? `Page ${n}` : base), page: n });
   }
-  if (file) {
+  if (file && file.size <= PDF_KEEP_MAX) {
     busy('Saving the sheets for sharp zoom…');
     const src = await pdfDetailSources(file, pages, pdf.numPages);
     for (const it of items) if (src[it.page]) { it.pdfBlob = src[it.page].blob; it.pdfPage = src[it.page].page; }
@@ -1006,9 +1047,11 @@ const loadPdfLib = () => pdfLibP || (pdfLibP = new Promise((res, rej) => {
   sc.onerror = () => { pdfLibP = null; rej(new Error('pdf-lib did not load')); };
   document.head.appendChild(sc);
 }));
+/* Above this a plan set is too big to parse again on a phone or to store and sync: its sheets keep only the picture. */
+const PDF_KEEP_MAX = 40e6;
 async function pdfDetailSources(file, pages, numPages) {
   const out = {};
-  if (numPages === 1) { out[1] = { blob: new Blob([await file.arrayBuffer()], { type: 'application/pdf' }), page: 1 }; return out; }
+  if (numPages === 1) { out[1] = { blob: new Blob([file], { type: 'application/pdf' }), page: 1 }; return out; }
   try {
     const L = await loadPdfLib();
     const src = await L.PDFDocument.load(await file.arrayBuffer(), { ignoreEncryption: true, updateMetadata: false });
@@ -1019,7 +1062,7 @@ async function pdfDetailSources(file, pages, numPages) {
       out[n] = { blob: new Blob([await d.save()], { type: 'application/pdf' }), page: 1 };
     }
   } catch (_) {
-    const whole = new Blob([await file.arrayBuffer()], { type: 'application/pdf' });
+    const whole = new Blob([file], { type: 'application/pdf' });
     for (const n of pages) out[n] = { blob: whole, page: n };
   }
   return out;
@@ -1034,31 +1077,35 @@ async function releaseSheetBlobs(sh, others) {
 }
 /* Add sheets to the survey, or replace the image of the current sheet. */
 async function applySheets(items) {
-  const s = S.cur;
+  const s = S.cur; if (!s) return;
+  const made = []; // blobs stored here, removed again if the survey is closed before they are used
+  const put = async b => { const id = await putBlob(b); made.push(id); return id; };
   const pdfIds = new Map(); // one stored copy per PDF, even when several sheets share it
   const setPdf = async (sh, it) => {
     delete sh.pdfId; delete sh.pdfPage;
     if (!it.pdfBlob) return;
-    if (!pdfIds.has(it.pdfBlob)) { let id = null; try { id = await putBlob(it.pdfBlob); } catch (_) {} pdfIds.set(it.pdfBlob, id); }
+    if (!pdfIds.has(it.pdfBlob)) { let id = null; try { id = await put(it.pdfBlob); } catch (_) {} pdfIds.set(it.pdfBlob, id); }
     const id = pdfIds.get(it.pdfBlob);
     if (id) { sh.pdfId = id; if (it.pdfPage > 1) sh.pdfPage = it.pdfPage; }
   };
-  if (S.fileMode === 'replace' && curSheet() && items.length) {
-    const sh = curSheet(), old = { mapId: sh.mapId, pdfId: sh.pdfId }, it = items[0];
-    sh.mapId = await putBlob(it.blob); sh.w = it.w; sh.h = it.h;
-    await setPdf(sh, it);
-    await releaseSheetBlobs(old, s.sheets);
-  } else {
-    let firstId = null;
-    for (const it of items) {
-      const sh = { id: uid(), name: String(it.name || 'Sheet').slice(0, 40), mapId: await putBlob(it.blob), w: it.w, h: it.h };
-      await setPdf(sh, it);
-      s.sheets.push(sh); firstId = firstId || sh.id;
-    }
-    if (firstId) s.sheetId = firstId;
+  const replace = S.fileMode === 'replace' && curSheet() && items.length, cur = replace && curSheet(), add = [];
+  let rep = null;
+  try {
+    if (replace) { const it = items[0]; rep = { mapId: await put(it.blob), w: it.w, h: it.h }; await setPdf(rep, it); }
+    else for (const it of items) { const sh = { id: uid(), name: String(it.name || 'Sheet').slice(0, 40), mapId: await put(it.blob), w: it.w, h: it.h }; await setPdf(sh, it); add.push(sh); }
+  } catch (e) { for (const id of made) { try { await idb.del('blobs', id); } catch (_) {} } throw e; }
+  if (S.cur !== s) { // went Back (or opened another survey) while the sheets were prepared
+    for (const id of made) { try { await idb.del('blobs', id); } catch (_) {} }
+    S.fileMode = 'add'; $('mapPanel').dataset.mode = ''; if (S.cur) renderSurvey(true);
+    return toast('The plan was not added: its survey was closed first.', 4000);
   }
+  if (replace) {
+    const old = { mapId: cur.mapId, pdfId: cur.pdfId };
+    delete cur.pdfId; delete cur.pdfPage; Object.assign(cur, rep);
+    await releaseSheetBlobs(old, s.sheets);
+  } else if (add.length) { s.sheets.push(...add); s.sheetId = add[0].id; }
   s.noMap = false; syncSheet(); await touch();
-  const n = items.length, replaced = S.fileMode === 'replace';
+  const n = items.length, replaced = !!replace;
   S.zoom = 1; S.fileMode = 'add'; S.sheetKey = ''; $('mapPanel').dataset.mode = ''; renderSurvey(true);
   toast(replaced ? 'Sheet replaced.' : n > 1 ? `${n} sheets added. Switch between them with the tabs above the plan.` : (s.sheets.length > 1 ? 'Sheet added.' : 'Plan loaded. Tap Drop pin to start.'), 4000);
 }
@@ -1070,10 +1117,11 @@ async function pickSheets(pdf, labels, file) {
     <div class="sheets" id="sheetGrid"></div>
     <div class="row"><button class="btn primary" id="sheetAdd" ${replace ? 'hidden' : ''} disabled>Add sheets</button><button class="btn" id="sheetCancel">Cancel</button></div></div>`;
   const picked = new Set();
-  $('sheetCancel').onclick = () => { P.dataset.mode = ''; S.fileMode = 'add'; renderSurvey(); };
+  $('sheetCancel').onclick = () => { P.dataset.mode = ''; S.fileMode = 'add'; dropPickPdf(); renderSurvey(); };
   const go = async (pages) => {
-    try { await addPdfPages(pdf, pages, labels, 'Sheet', file); }
+    try { await whileBusy(() => addPdfPages(pdf, pages, labels, 'Sheet', file)); }
     catch (err) { P.dataset.mode = ''; renderSurvey(); toast('Could not use that sheet: ' + (err.message || err)); }
+    finally { dropPickPdf(); }
   };
   $('sheetAdd').onclick = () => { if (picked.size) go([...picked].sort((a, b) => a - b)); };
   const grid = $('sheetGrid');
@@ -1093,8 +1141,12 @@ async function pickSheets(pdf, labels, file) {
     try { const c = await renderPdfPage(pdf, i, 260); grid.children[i - 1]?.prepend(c); } catch (_) {}
   }
 }
-$('mapFile').onchange = async e => {
+/* The PDF behind the sheet picker. pdf.js keeps the whole file in its worker until destroy(). */
+let pickPdf = null;
+function dropPickPdf() { if (pickPdf) pickPdf.destroy().catch(() => {}); pickPdf = null; }
+$('mapFile').onchange = e => whileBusy(async () => {
   const f = e.target.files[0]; e.target.value = ''; if (!f || !S.cur) return;
+  dropPickPdf();
   if (S.fileMode === 'replace' && !curSheet()) S.fileMode = 'add';
   const isPdf = f.type === 'application/pdf' || /\.pdf$/i.test(f.name);
   const base = f.name.replace(/\.[^.]+$/, '').trim().slice(0, 40) || 'Sheet';
@@ -1104,30 +1156,31 @@ $('mapFile').onchange = async e => {
       toast('Opening PDF…');
       const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(await f.arrayBuffer()) }).promise;
       let labels = null; try { labels = await pdf.getPageLabels(); } catch (_) {}
-      if (pdf.numPages === 1) await addPdfPages(pdf, [1], labels, base, f); else await pickSheets(pdf, labels, f);
+      if (pdf.numPages > 1) { pickPdf = pdf; await pickSheets(pdf, labels, f); }
+      else try { await addPdfPages(pdf, [1], labels, base, f); } finally { pdf.destroy().catch(() => {}); }
     } else {
       busy('Preparing the plan…');
       const r = await shrink(f, 4096, 0.88);
       await applySheets([{ ...r, name: base }]);
     }
-  } catch (err) { $('mapPanel').dataset.mode = ''; S.fileMode = 'add'; renderSurvey(); toast('Could not load that plan: ' + (err.message || err), 4500); }
-};
+  } catch (err) { $('mapPanel').dataset.mode = ''; S.fileMode = 'add'; dropPickPdf(); renderSurvey(); toast('Could not load that plan: ' + (err.message || err), 4500); }
+});
 
 /* ---------------- PDF report ---------------- */
 async function reportImage(id, max, drawPins) {
   const b = await getBlob(id); if (!b) return null;
-  const u = URL.createObjectURL(b);
+  const u = URL.createObjectURL(b); let c = null;
   try {
     const im = await loadImg(u);
     const s = Math.min(1, max / Math.max(im.naturalWidth, im.naturalHeight));
-    const c = document.createElement('canvas');
+    c = document.createElement('canvas');
     c.width = Math.round(im.naturalWidth * s); c.height = Math.round(im.naturalHeight * s);
-    const ctx = c.getContext('2d');
+    const ctx = ctx2d(c);
     ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
     ctx.drawImage(im, 0, 0, c.width, c.height);
     if (drawPins) drawPins(ctx, c.width, c.height);
     return { data: c.toDataURL('image/jpeg', 0.8), w: c.width, h: c.height };
-  } finally { URL.revokeObjectURL(u); }
+  } finally { URL.revokeObjectURL(u); dropCanvas(c); }
 }
 /* Draw one numbered pin whose tip sits at (px, py). */
 function drawPin(ctx, px, py, r, p, alpha = 1) {
@@ -1153,23 +1206,42 @@ function pinPainter(stops) {
 }
 /* Fraction of the sheet's longer side shown in each stop's plan close-up. */
 const SNIP_FRACTION = 0.28;
+/* jsPDF's built-in Helvetica only has the WinAnsi (cp1252) characters; one character outside it garbles the
+   whole line. Curly quotes, dashes and … are in it; swap other usual offenders for look-alikes, strip accents it lacks, show the rest as '?'. */
+const PDF_SUB = { '′': "'", '″': '"', '‴': "'''", '→': '->', '←': '<-', '↔': '<->', '⇒': '=>', '≥': '>=', '≤': '<=', '≠': '!=', '≈': '~', '−': '-', '‐': '-', '‑': '-', '‒': '-', '―': '—', 'Ł': 'L', 'ł': 'l', 'Đ': 'D', 'đ': 'd', 'ı': 'i', '\u00a0': ' ', '\u2009': ' ', '\u202f': ' ', '\t': ' ' };
+const CP1252 = '€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ';
+const pdfOk = ch => ch === '\n' || (ch >= ' ' && ch <= '~') || (ch >= '\u00a0' && ch <= '\u00ff') || CP1252.includes(ch);
+function pdfSafe(t) {
+  let o = '';
+  for (const ch of String(t ?? '').normalize('NFC').replace(/[\u200b-\u200d\ufe0e\ufe0f]|\ud83c[\udffb-\udfff]/g, '')) {
+    if (ch in PDF_SUB) { o += PDF_SUB[ch]; continue; }
+    if (pdfOk(ch)) { o += ch; continue; }
+    const b = ch.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    o += b && [...b].every(pdfOk) ? b : '?';
+  }
+  return o;
+}
 
 async function buildReport(progress) {
   const { jsPDF } = window.jspdf;
   const doc = new jsPDF({ unit: 'pt', format: 'letter', compress: true });
+  { const t = doc.text, sp = doc.splitTextToSize, tw = doc.getTextWidth, f = x => Array.isArray(x) ? x.map(pdfSafe) : pdfSafe(x); // every string is made safe once, here
+    doc.text = function (x, ...a) { return t.call(this, f(x), ...a); };
+    doc.splitTextToSize = function (x, ...a) { return sp.call(this, f(x), ...a); };
+    doc.getTextWidth = function (x) { return tw.call(this, f(x)); }; }
   const W = 612, H = 792, M = 54, CW = W - 2 * M, CT = 64, BOTTOM = H - 58;
   /* Close-up of the plan around one stop's pin, cut from the full-resolution sheet. */
-  const sheetImgs = new Map();
+  let snipSheet = null; // only the sheet in use stays decoded
   const planSnip = async (sh, p, onSheet) => {
-    if (!sheetImgs.has(sh.id)) sheetImgs.set(sh.id, await loadImg(await blobURL(sh.mapId)));
-    const im = sheetImgs.get(sh.id), IW = im.naturalWidth, IH = im.naturalHeight;
+    if (snipSheet?.id !== sh.id) { if (snipSheet) snipSheet.im.src = ''; snipSheet = null; snipSheet = { id: sh.id, im: await loadImg(await blobURL(sh.mapId)) }; }
+    const im = snipSheet.im, IW = im.naturalWidth, IH = im.naturalHeight;
     let cw = Math.round(Math.max(IW, IH) * SNIP_FRACTION), ch = Math.round(cw * 0.75);
     cw = Math.min(cw, IW); ch = Math.min(ch, IH);
     const sx = Math.max(0, Math.min(IW - cw, Math.round(p.x * IW - cw / 2)));
     const sy = Math.max(0, Math.min(IH - ch, Math.round(p.y * IH - ch / 2)));
     const outW = 800, outH = Math.round(800 * ch / cw), k = outW / cw;
     const c = document.createElement('canvas'); c.width = outW; c.height = outH;
-    const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, outW, outH);
+    const ctx = ctx2d(c); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, outW, outH);
     ctx.drawImage(im, sx, sy, cw, ch, 0, 0, outW, outH);
     for (const q of onSheet) {
       if (q.id === p.id) continue;
@@ -1180,7 +1252,8 @@ async function buildReport(progress) {
     ctx.save(); ctx.strokeStyle = p.issue ? '#B0443B' : '#2B2927'; ctx.lineWidth = 6; ctx.setLineDash([18, 12]);
     ctx.beginPath(); ctx.arc(px, py - 30, 92, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
     drawPin(ctx, px, py, 36, p);
-    return { data: c.toDataURL('image/jpeg', 0.82), w: outW, h: outH };
+    const data = c.toDataURL('image/jpeg', 0.82); dropCanvas(c);
+    return { data, w: outW, h: outH };
   };
   const ACCENT = [43, 41, 39], BLACK = [43, 41, 39], MID = [110, 104, 98], DIV = [216, 211, 204], LO = [246, 244, 241], RED = [176, 68, 59], RED_SOFT = [247, 236, 234];
   /* Lumber & Light logo, rasterised once for the page headers. The report still builds if it can't load. */
@@ -1231,7 +1304,7 @@ async function buildReport(progress) {
     const pins = stops.filter(p => p.sheetId === sh.id && p.x != null);
     if (multi && !pins.length) continue;
     progress(multi ? `Adding ${sh.name}…` : 'Adding the plan…');
-    const img = await reportImage(sh.mapId, 3000, pinPainter(pins));
+    let img = null; try { img = await reportImage(sh.mapId, 3000, pinPainter(pins)); } catch (e) { console.warn('plan skipped', e); }
     if (img) {
       if (plansDrawn) { doc.addPage(); y = CT; }
       plansDrawn++;
@@ -1396,7 +1469,8 @@ async function buildReport(progress) {
       for (let j = i; j < Math.min(i + 2, ph.length); j++) {
         done++; progress(`Adding photo ${done} of ${totalPhotos}…`);
         const mk = photoMarks(p, ph[j]);
-        const im = await reportImage(ph[j], 1400, mk.length ? (ctx, w, h) => drawArrowsCanvas(ctx, w, h, mk) : null);
+        let im = null; // one unreadable photo, or a phone out of image memory, skips that photo, not the report
+        try { im = await reportImage(ph[j], 1400, mk.length ? (ctx, w, h) => drawArrowsCanvas(ctx, w, h, mk) : null); } catch (e) { console.warn('photo skipped', e); }
         if (im) {
           let w = colW, h = colW * im.h / im.w;
           if (h > colW * 1.3) { h = colW * 1.3; w = h * im.w / im.h; }
@@ -1421,6 +1495,7 @@ async function buildReport(progress) {
     y += 14;
   }
 
+  if (snipSheet) snipSheet.im.src = ''; snipSheet = null;
   // Header + footer on every page
   const N = doc.getNumberOfPages();
   for (let i = 1; i <= N; i++) {
@@ -1446,7 +1521,7 @@ $('reportBtn').onclick = async () => {
   flushSaves();
   const btn = $('reportBtn'); btn.disabled = true; const label = 'Build report (PDF)';
   try {
-    const blob = await buildReport(t => (btn.textContent = t));
+    const blob = await whileBusy(() => buildReport(t => (btn.textContent = t)));
     const date = new Date().toISOString().slice(0, 10);
     const base = (S.cur.name || 'site-walk').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-') || 'site-walk';
     readyFile = new File([blob], `${base}-site-walk-${date}.pdf`, { type: 'application/pdf' });
@@ -1488,7 +1563,7 @@ async function exportAllBatch() {
   $('readyTitle').textContent = 'Packing surveys…'; $('ready').hidden = false;
   while (EXALL.i < EXALL.ids.length && files.length < 10 && size < 100 * 1048576) {
     $('readyInfo').textContent = `Packing survey ${EXALL.i + 1} of ${EXALL.ids.length}…`;
-    const f = await exportSurvey(EXALL.ids[EXALL.i]); EXALL.i++;
+    const f = await whileBusy(() => exportSurvey(EXALL.ids[EXALL.i])); EXALL.i++;
     if (f) { files.push(f); size += f.size; }
   }
   EXALL.batch++;
@@ -1536,7 +1611,7 @@ async function exportSurvey(id = S.cur?.id) {
 $('exportBtn').onclick = async () => {
   const btn = $('exportBtn'); btn.disabled = true; btn.textContent = 'Packing the survey…';
   try {
-    readyFile = await exportSurvey(); if (!readyFile) return;
+    readyFile = await whileBusy(() => exportSurvey()); if (!readyFile) return;
     EXALL.ids = []; $('readyNext').hidden = true; $('readySave').hidden = false;
     const mb = readyFile.size / 1048576;
     $('readyTitle').textContent = 'Survey file ready';
@@ -1569,6 +1644,24 @@ async function importSurvey({ h, start }, buf, mode, copySuffix = ' (copy)') {
       written.push(id); map[b.id] = id; off += b.size;
     }
   } catch (e) { for (const id of written) { try { await idb.del('blobs', id); } catch (_) {} } throw e; }
+  return saveImported(h, map, written, mode, copySuffix);
+}
+/* Copy a survey on this device as a new one, one file at a time (export + import would hold every file in memory at once). */
+async function copySurvey(id, copySuffix) {
+  const s0 = S.cur && S.cur.id === id ? S.cur : await idb.get('surveys', id); if (!s0) throw new Error('The survey is no longer on this device.');
+  const stops = (await idb.byIndex('stops', 'surveyId', id)).sort((a, b) => a.n - b.n);
+  const written = [], map = {};
+  try {
+    for (const b of blobIdsOf(s0, stops)) {
+      const r = await idb.get('blobs', b); if (!r) continue;
+      const nid = uid(); await idb.put('blobs', { id: nid, type: r.type || 'image/jpeg', buf: r.buf });
+      written.push(nid); map[b] = nid;
+    }
+  } catch (e) { for (const x of written) { try { await idb.del('blobs', x); } catch (_) {} } throw e; }
+  return saveImported({ survey: stripSync(s0), stops }, map, written, 'copy', copySuffix);
+}
+/* Second half of an import: the files are in (map: file id in the source → id here); write the stops and survey. */
+async function saveImported(h, map, written, mode, copySuffix) {
   const m = id => map[id] || null;
   const rekey = o => { const r = {}; for (const [k, v] of Object.entries(o || {})) if (map[k]) r[map[k]] = v; return r; };
   const s = stripSync(JSON.parse(JSON.stringify(h.survey)));
@@ -1698,7 +1791,7 @@ function syncNow() {
   if (SYNC.running) { SYNC.again = true; return SYNC.running; }
   SYNC.running = (async () => {
     do { SYNC.again = false; await syncPass(); } while (SYNC.again && navigator.onLine);
-  })().finally(() => { SYNC.running = null; renderSyncLine(); });
+  })().finally(() => { SYNC.running = null; renderSyncLine(); idleCheck(); });
   renderSyncLine();
   return SYNC.running;
 }
@@ -1706,7 +1799,10 @@ async function syncPass() {
   if (!navigator.onLine) { SYNC.state = 'offline'; return; }
   try {
     const r = await api('me');
-    if (r.status === 404 || !(r.headers.get('content-type') || '').includes('json')) { SYNC.available = false; SYNC.state = ''; return; }
+    const isJSON = (r.headers.get('content-type') || '').includes('json');
+    // no sync server here (static host); once signed in before, a 404 or an HTML error page (e.g. a 502) is just a passing problem
+    if (!SYNC.me && (r.status === 404 || (r.ok && !isJSON))) { SYNC.available = false; SYNC.state = ''; return; }
+    if (!isJSON) { SYNC.state = 'error'; SYNC.error = `Server problem (${r.status}). Retrying soon.`; scheduleSync(60000); return; }
     if (!r.ok) {
       let j = {}; try { j = await r.json(); } catch (_) {}
       SYNC.available = true; SYNC.state = 'error';
@@ -1736,13 +1832,13 @@ async function syncPass() {
     const gone = new Set(pendingDeletes());
     for (const m of remote) {
       if (gone.has(m.id)) continue;
-      const l = local.get(m.id), open = S.cur && S.cur.id === m.id;
       try {
+        const l = await idb.get('surveys', m.id), open = S.cur && S.cur.id === m.id; // fresh: earlier pulls take time and the user may have edited it meanwhile
         if (m.owner === SYNC.me) {
           if (m.deleted) { if (l && !isDirty(l) && !open) await deleteLocal(m.id); continue; }
-          if ((!l || (m.rev > (l.rev || 0) && !isDirty(l))) && !open) await pullSurvey(m, false);
+          if ((!l || (m.rev > (l.rev || 0) && !isDirty(l))) && !open) await pullSurvey(m, false, l || null);
           else if (l && l.remote && (l.expiresAt !== m.expiresAt || !!l.public !== m.public)) await patchSurvey(m.id, { expiresAt: m.expiresAt, public: m.public });
-        } else if (l && l.readonly && m.rev > (l.rev || 0) && !open) await pullSurvey(m, true);
+        } else if (l && l.readonly && m.rev > (l.rev || 0) && !open) await pullSurvey(m, true, l);
       } catch (e) { if (e.code === 'signin') throw e; problems++; }
     }
     // downloaded team surveys that are no longer shared
@@ -1756,8 +1852,7 @@ async function syncPass() {
     if (e.code === 'signin') signinNeeded();
     else { SYNC.state = navigator.onLine ? 'error' : 'offline'; SYNC.error = 'Couldn’t reach the server. Retrying soon.'; scheduleSync(60000); }
   }
-  if (!$('listView').hidden) await renderList();
-  else if (S.cur) renderSettings();
+  try { if (!$('listView').hidden) await renderList(); else if (S.cur) renderSettings(); } catch (e) { console.error(e); }
 }
 async function pushSurvey(id) {
   const open = S.cur && S.cur.id === id;
@@ -1791,9 +1886,8 @@ async function pushSurvey(id) {
 async function keepConflictCopy(id, info) {
   const wasOpen = S.cur && S.cur.id === id;
   if (wasOpen) await flushSaves();
-  const f = await exportSurvey(id), buf = await f.arrayBuffer();
   const orig = await idb.get('surveys', id);
-  const copy = await importSurvey(parseSurveyFile(buf), buf, 'copy', ' (copy from this device)');
+  const copy = await copySurvey(id, ' (copy from this device)');
   if (wasOpen) await showList();
   if (info.deleted) await deleteLocal(id);
   else await patchSurvey(id, { syncedSeq: orig?.seq || 0 }); // the other device's version comes down next
@@ -1801,7 +1895,10 @@ async function keepConflictCopy(id, info) {
   toast(`“${orig?.name || 'Survey'}” was ${info.deleted ? 'deleted' : 'also changed'} on another device. This device’s version was saved as “${copy.name}”.`, 7000);
   if (wasOpen) openSurvey(copy.id);
 }
-async function pullSurvey(m, readonly) {
+/* base: the local copy the decision to pull was made on (undefined: read it now). If the survey is opened or edited
+   while downloading, nothing is written; the next pass sorts it out. */
+async function pullSurvey(m, readonly, base) {
+  if (base === undefined) base = (await idb.get('surveys', m.id)) || null;
   const { meta, doc } = await apiJSON('surveys/' + m.id);
   const ids = blobIdsOf(doc.survey, doc.stops);
   for (const b of ids) {
@@ -1812,6 +1909,7 @@ async function pullSurvey(m, readonly) {
   }
   const local = await idb.get('surveys', m.id);
   const oldStops = await idb.byIndex('stops', 'surveyId', m.id);
+  if ((S.cur && S.cur.id === m.id) || !local !== !base || (local && (local.seq || 0) !== (base.seq || 0))) { SYNC.again = true; return; }
   const oldIds = local ? blobIdsOf(local, oldStops) : [];
   for (const p of doc.stops) await idb.put('stops', { ...p, surveyId: m.id });
   const keepStops = new Set(doc.stops.map(p => p.id));
@@ -1907,13 +2005,13 @@ if (/[?&]signin=/.test(location.search)) history.replaceState(null, '', location
 /* Updates: check for a new version on launch and every time the app comes back to the foreground
    (home-screen apps on iPhone usually resume rather than restart). When a new version takes over,
    reload into it right away, or as soon as the open stop / photo / report window is closed. */
-const busyEditing = () => !!S.moving || !$('sheet').hidden || !$('lb').hidden || !$('ready').hidden || !$('impAsk').hidden || S.importing || $('mapPanel').dataset.mode === 'pick' || $('mapPanel').dataset.mode === 'busy';
+const busyEditing = () => BUSY > 0 || !!SYNC.running || !!S.moving || !$('sheet').hidden || !$('lb').hidden || !$('ready').hidden || !$('impAsk').hidden || S.importing || $('mapPanel').dataset.mode === 'pick' || $('mapPanel').dataset.mode === 'busy';
 function applyUpdate() {
   if (!S.pendingReload) return;
   if (busyEditing()) return;
   flushSaves();
   toast('Updating to the latest version…', 1500);
-  setTimeout(() => location.reload(), 600);
+  setTimeout(() => { if (busyEditing()) return; location.reload(); }, 600); // a task started meanwhile: wait for it
 }
 if ('serviceWorker' in navigator) {
   const hadController = !!navigator.serviceWorker.controller;
