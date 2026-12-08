@@ -47,12 +47,12 @@
       '<p><button id="cp" type="button">Copy code</button></p>' +
       '<p class="small">Only enter it in Observer on your own device. Never give it to anyone else. It works once, for 15 minutes.</p>');
     var cp = document.getElementById('cp');
+    var said = function (ok) { cp.textContent = ok ? 'Copied. Now go back to Observer' : 'Press and hold the code, then tap Copy'; };
+    var select = function () { var r = document.createRange(); r.selectNodeContents(document.getElementById('c')); var s = getSelection(); s.removeAllRanges(); s.addRange(r); };
     cp.onclick = function () {
-      var done = function () { cp.textContent = 'Copied. Now go back to Observer'; };
-      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(shown).then(done, function () { selectCode(); });
-      else selectCode();
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(shown).then(function () { said(true); }, function () { select(); said(false); });
+      else { select(); var ok = false; try { ok = document.execCommand('copy'); } catch (e) {} said(ok); }
     };
-    function selectCode() { var r = document.createRange(); r.selectNodeContents(document.getElementById('c')); var s = getSelection(); s.removeAllRanges(); s.addRange(r); try { document.execCommand('copy'); cp.textContent = 'Copied. Now go back to Observer'; } catch (e) {} }
   }
   if (mine) setTimeout(function () { try { window.close(); } catch (e) {} }, 1200);
 })();
