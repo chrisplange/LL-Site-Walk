@@ -3,7 +3,7 @@
    Everything is saved on the device first (IndexedDB), so it works with no signal. When the app is hosted with
    its sync server (_worker.js on Cloudflare), surveys also sync to the signed-in person's account. */
 
-const APP_VERSION = '2.6.0';
+const APP_VERSION = '2.6.1';
 /* Report header/footer text. Set `site` to a web address to show it in the footer. */
 const BRAND = { name: 'Observer', tagline: 'Site survey report', site: '', logo: 'brand/ll-logo.svg' };
 
@@ -1971,7 +1971,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 
 /* ---------------- connectivity, install, offline ---------------- */
 /* Offline status: quiet when all is well. Green "Ready" once the app is stored for offline use, a grey pulsing dot
-   while the first setup runs, red "Not offline-ready" if setup failed, stalled (20 s online) or there's no signal yet. */
+   while the first setup runs, red "Not ready" if setup failed, stalled (20 s online) or there's no signal yet. */
 let swReady = false, swFailed = !('serviceWorker' in navigator), swStalled = false;
 setTimeout(() => { swStalled = true; renderNet(); }, 20000);
 const NET_INFO = {
@@ -1984,7 +1984,7 @@ function renderNet() {
   const st = netState();
   for (const id of ['netChip', 'netChip2']) {
     const c = $(id);
-    c.textContent = st === 'ready' ? 'Ready' : st === 'fail' ? 'Not offline-ready' : '';
+    c.textContent = st === 'ready' ? 'Ready' : st === 'fail' ? 'Not ready' : '';
     c.className = 'chip ' + st;
     c.setAttribute('aria-label', NET_INFO[st]); c.title = NET_INFO[st];
   }
