@@ -3,8 +3,10 @@
    Everything is saved on the device first (IndexedDB), so it works with no signal. When the app is hosted with
    its sync server (_worker.js on Cloudflare), surveys also sync to the signed-in person's account. */
 
-const APP_VERSION = '2.9.0';
+const APP_VERSION = '2.10.0';
 /* Report header/footer text. Set `site` to a web address to show it in the footer. */
+/* Google Drive backup: paste the OAuth client ID from Google Cloud (see README → Google Drive backup). Empty = feature off. */
+const DRIVE_CLIENT_ID = '';
 const BRAND = { name: 'Observer', tagline: 'Site survey report', site: '', logo: 'brand/ll-logo.svg' };
 
 /* ---------------- helpers ---------------- */
@@ -170,7 +172,7 @@ async function touch(changed = true) {
   if (!S.cur || S.cur.readonly) return;
   if (changed) { S.cur.updatedAt = new Date().toISOString(); S.cur.seq = (S.cur.seq || 0) + 1; }
   try { await idb.put('surveys', { ...S.cur }); } catch (e) { toast(storageMsg(e)); }
-  if (changed) scheduleSync(5000);
+  if (changed) { scheduleSync(5000); driveSoon(); }
 }
 
 /* ---------------- survey list ---------------- */
@@ -359,7 +361,7 @@ function switchSheet(id) {
   const sc = $('mapScroll'); if (sc) { sc.scrollLeft = 0; sc.scrollTop = 0; }
 }
 
-async function showList() { await flushSaves(); closeSheet(); S.moving = null; closeDetailDocs(); clearURLs(); S.cur = null; $('surveyView').classList.remove('split'); document.body.classList.remove('split-on', 'ro'); show('list'); await renderList(); scheduleSync(300); }
+async function showList() { await flushSaves(); driveSoon(2000); closeSheet(); S.moving = null; closeDetailDocs(); clearURLs(); S.cur = null; $('surveyView').classList.remove('split'); document.body.classList.remove('split-on', 'ro'); show('list'); await renderList(); scheduleSync(300); }
 $('backBtn').onclick = showList;
 /* Appearance: Linen / Dark / Automatic (applied by the inline script in index.html) */
 /* Settings gear: Appearance menu (Linen / Dark / Automatic) */
@@ -860,7 +862,7 @@ async function touchClosed(id) {
   try {
     const r = await idb.get('surveys', id); if (!r || r.readonly) return;
     r.updatedAt = new Date().toISOString(); r.seq = (r.seq || 0) + 1;
-    await idb.put('surveys', r); scheduleSync(5000);
+    await idb.put('surveys', r); scheduleSync(5000); driveSoon();
   } catch (e) { toast(storageMsg(e)); }
 }
 const pending = new Map();
@@ -1878,6 +1880,167 @@ $('exportBtn').onclick = async () => {
   finally { btn.disabled = false; btn.textContent = 'Export survey file'; }
 };
 
+/* ---------------- Google Drive backup ----------------
+   While the app is open and signed in, each survey that changed is packed (the same .sitewalk file as Export) and
+   saved to an "Observer Backups" folder in the user's Drive; one file per survey, updated in place. Uses the
+   drive.file scope, so the app can only ever see the files and folder it made. Google gives a browser app a
+   one-hour pass with no refresh, so when it runs out the app pauses and asks for a tap to sign in again. */
+const DRIVE = { running: false, timer: 0, tok: '', exp: 0, lib: null, client: null, err: '', folderOk: false, pend: null };
+const DRV_API = 'https://www.googleapis.com/drive/v3/files', DRV_UP = 'https://www.googleapis.com/upload/drive/v3/files';
+const DRV_FOLDER = BRAND.name + ' Backups', DRV_SCOPE = 'https://www.googleapis.com/auth/drive.file';
+const drv = {
+  on: () => !!DRIVE_CLIENT_ID && ls.get('drive.on', '') === '1',
+  map() { try { return JSON.parse(ls.get('drive.files', '{}')) || {}; } catch (_) { return {}; } },
+  setMap(m) { ls.set('drive.files', JSON.stringify(m)); }
+};
+(function loadTok() { try { const t = JSON.parse(sessionStorage.getItem('drive.tok') || 'null'); if (t && t.exp > Date.now()) { DRIVE.tok = t.tok; DRIVE.exp = t.exp; } } catch (_) {} })();
+const drvLive = () => DRIVE.tok && DRIVE.exp - 60e3 > Date.now();
+function drvLib() {                                   // Google's sign-in script, fetched only when Drive backup is used
+  if (DRIVE.lib) return DRIVE.lib;
+  DRIVE.lib = new Promise((ok, no) => {
+    if (window.google?.accounts?.oauth2) return ok();
+    const sc = document.createElement('script'); sc.src = 'https://accounts.google.com/gsi/client'; sc.async = true;
+    sc.onload = () => ok(); sc.onerror = () => { DRIVE.lib = null; no(new Error('Could not reach Google. Check the connection.')); };
+    document.head.appendChild(sc);
+  }).then(() => {
+    DRIVE.client = google.accounts.oauth2.initTokenClient({
+      client_id: DRIVE_CLIENT_ID, scope: DRV_SCOPE,
+      callback: r => {
+        const p = DRIVE.pend; DRIVE.pend = null;
+        if (r && r.access_token) {
+          DRIVE.tok = r.access_token; DRIVE.exp = Date.now() + (+r.expires_in || 3600) * 1000;
+          try { sessionStorage.setItem('drive.tok', JSON.stringify({ tok: DRIVE.tok, exp: DRIVE.exp })); } catch (_) {}
+          p && p.ok();
+        } else p && p.no(new Error(r && r.error_description || 'Google sign-in was cancelled.'));
+      },
+      error_callback: e => { const p = DRIVE.pend; DRIVE.pend = null; p && p.no(new Error(e && e.type === 'popup_closed' ? 'Google sign-in was closed.' : 'Google sign-in did not open. Allow pop-ups and try again.')); }
+    });
+  });
+  return DRIVE.lib;
+}
+/* Must run straight from a tap: browsers only allow the Google window then. The script is loaded ahead of time. */
+function drvSignIn(first) {
+  if (!DRIVE.client) { toast('Connecting to Google… tap again in a moment.'); drvLib().catch(e => toast(e.message)); return Promise.reject(new Error('not ready')); }
+  return new Promise((ok, no) => { DRIVE.pend = { ok, no }; DRIVE.client.requestAccessToken({ prompt: first ? 'consent' : '' }); });
+}
+async function gfetch(url, opt = {}) {
+  const r = await fetch(url, { ...opt, headers: { ...(opt.headers || {}), Authorization: 'Bearer ' + DRIVE.tok } });
+  if (r.status === 401) { DRIVE.tok = ''; try { sessionStorage.removeItem('drive.tok'); } catch (_) {} const e = new Error('Google sign-in expired'); e.auth = true; throw e; }
+  if (!r.ok) { let m = ''; try { m = (await r.json()).error?.message || ''; } catch (_) {} const e = new Error(m || 'Google Drive said ' + r.status); e.status = r.status; throw e; }
+  return r;
+}
+async function drvFolder() {
+  let id = ls.get('drive.folder', '');
+  if (id && DRIVE.folderOk) return id;
+  if (id) {
+    try { const f = await (await gfetch(`${DRV_API}/${id}?fields=id,trashed`)).json(); if (!f.trashed) { DRIVE.folderOk = true; return id; } }
+    catch (e) { if (e.auth || e.status !== 404) throw e; }
+  }
+  const q = encodeURIComponent(`name='${DRV_FOLDER.replace(/'/g, "\\'")}' and mimeType='application/vnd.google-apps.folder' and trashed=false`);
+  const found = (await (await gfetch(`${DRV_API}?q=${q}&fields=files(id)&pageSize=1`)).json()).files || [];
+  id = found[0]?.id || (await (await gfetch(`${DRV_API}?fields=id`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: DRV_FOLDER, mimeType: 'application/vnd.google-apps.folder' }) })).json()).id;
+  ls.set('drive.folder', id); DRIVE.folderOk = true; drv.setMap({});  // a new folder: every survey goes up again
+  return id;
+}
+/* Resumable upload: create a file in the folder, or replace an existing file's contents (and name). */
+async function drvPut(file, name, fileId, folder) {
+  const meta = fileId ? { name } : { name, parents: [folder] };
+  const init = await gfetch(`${fileId ? DRV_UP + '/' + fileId : DRV_UP}?uploadType=resumable&fields=id`, {
+    method: fileId ? 'PATCH' : 'POST',
+    headers: { 'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Type': file.type || 'application/octet-stream' },
+    body: JSON.stringify(meta) });
+  const loc = init.headers.get('Location'); if (!loc) throw new Error('Google Drive did not accept the upload.');
+  return (await (await gfetch(loc, { method: 'PUT', body: file })).json()).id;
+}
+async function drvPutOrNew(file, name, fileId, folder) {
+  try { return await drvPut(file, name, fileId, folder); }
+  catch (e) { if (fileId && e.status === 404) return drvPut(file, name, null, folder); throw e; } // deleted in Drive: start a new file
+}
+const drvName = (s, ext) => `${(s.name || 'Untitled survey').replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 80)} (${s.id.slice(0, 6)}).${ext}`;
+function driveSoon(ms = 45e3) {
+  if (!drv.on()) return;
+  clearTimeout(DRIVE.timer); DRIVE.timer = setTimeout(() => driveRun().catch(() => {}), ms);
+}
+async function driveRun(manual) {
+  if (!drv.on() || DRIVE.running) return;
+  if (!navigator.onLine) { DRIVE.err = 'Waiting for a signal.'; renderDrive(); return; }
+  if (!drvLive()) { renderDrive(); return; }          // paused until a tap signs in again
+  DRIVE.running = true; DRIVE.err = ''; renderDrive();
+  let n = 0;
+  try {
+    const folder = await drvFolder(), map = drv.map();
+    const all = (await idb.all('surveys')).filter(s => !s.readonly);
+    for (const s0 of all) {
+      const e = map[s0.id] || {};
+      const pdfWanted = ls.get('drive.pdf', '') === '1' && S.cur && S.cur.id === s0.id && S.stops.length;
+      const stale = e.at !== s0.updatedAt, pdfStale = pdfWanted && e.pdfAt !== s0.updatedAt;
+      if (!stale && !pdfStale) continue;
+      const at = s0.updatedAt;                           // edits made during the upload go up next time
+      if (stale) {
+        const f = await whileBusy(() => exportSurvey(s0.id)); if (!f) continue;
+        e.fileId = await drvPutOrNew(f, drvName(s0, 'sitewalk'), e.fileId, folder); e.at = at; n++;
+      }
+      if (pdfStale) {
+        const blob = await whileBusy(() => buildReport(() => {}));
+        e.pdfId = await drvPutOrNew(new File([blob], 'r.pdf', { type: 'application/pdf' }), drvName(s0, 'pdf').replace(/\.pdf$/, ' report.pdf'), e.pdfId, folder); e.pdfAt = at;
+      }
+      map[s0.id] = e; drv.setMap(map);
+    }
+    ls.set('drive.last', new Date().toISOString());
+    if (manual) toast(n ? `Backed up ${n} survey${n === 1 ? '' : 's'} to Drive` : 'Drive backup is up to date');
+  } catch (e) {
+    DRIVE.err = e.auth ? '' : (e.message || String(e));
+    if (manual && !e.auth) toast('Drive backup failed: ' + DRIVE.err, 4500);
+    if (!e.auth) driveSoon(5 * 60e3);                  // try again in a few minutes
+  } finally { DRIVE.running = false; renderDrive(); }
+}
+function drvAgo(iso) {
+  if (!iso) return '';
+  const m = Math.round((Date.now() - Date.parse(iso)) / 60e3);
+  return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+}
+function renderDrive() {
+  const item = $('driveItem'); if (!item) return;
+  item.hidden = !DRIVE_CLIENT_ID; item.previousElementSibling.hidden = item.previousElementSibling.previousElementSibling.hidden = !DRIVE_CLIENT_ID;
+  const on = drv.on(), paused = on && !drvLive(), last = ls.get('drive.last', '');
+  $('driveItemSub').textContent = !on ? 'Off' : paused ? 'Paused · sign in' : DRIVE.running ? 'Backing up…' : DRIVE.err ? 'Problem · tap for details' : last ? 'Backed up ' + drvAgo(last) : 'On';
+  $('driveBanner').hidden = !paused;
+  $('driveGo').textContent = !on ? 'Connect Google Drive' : 'Sign in to Google';
+  $('driveGo').hidden = on && !paused;
+  $('driveNow').hidden = !on || paused; $('driveNow').disabled = DRIVE.running;
+  $('driveOff').hidden = !on; $('drivePdfRow').hidden = !on; $('drivePdf').checked = ls.get('drive.pdf', '') === '1';
+  const st = $('driveStat');
+  st.hidden = !on; st.classList.toggle('bad', !!DRIVE.err || paused);
+  st.textContent = paused ? 'Paused: Google sign-in has run out. Sign in to continue.' : DRIVE.running ? 'Backing up…' : DRIVE.err ? DRIVE.err : last ? `Last backup ${drvAgo(last)}.` : 'Connected. The first backup starts shortly.';
+}
+async function driveConnect() {
+  const first = !drv.on();
+  try { await drvSignIn(first); } catch (e) { if (e.message !== 'not ready') toast(e.message, 4000); return; }
+  if (first) { ls.set('drive.on', '1'); DRIVE.folderOk = false; }
+  renderDrive(); driveRun(true);
+}
+(function attachDrive() {
+  if (!DRIVE_CLIENT_ID) { renderDrive(); return; }
+  $('driveItem').onclick = () => { $('gearMenu').hidden = true; $('gearBtn').setAttribute('aria-expanded', 'false'); if (navigator.onLine) drvLib().catch(() => {}); renderDrive(); appear($('driveDlg')); };
+  $('driveClose').onclick = () => vanish($('driveDlg'));
+  $('driveGo').onclick = driveConnect;
+  $('driveBannerGo').onclick = driveConnect;
+  $('driveNow').onclick = () => driveRun(true);
+  $('drivePdf').onchange = e => { ls.set('drive.pdf', e.target.checked ? '1' : ''); if (e.target.checked) driveSoon(1500); };
+  $('driveOff').onclick = () => {
+    ls.set('drive.on', ''); ls.set('drive.files', '{}'); ls.set('drive.last', '');
+    if (DRIVE.tok && window.google?.accounts?.oauth2) try { google.accounts.oauth2.revoke(DRIVE.tok, () => {}); } catch (_) {}
+    DRIVE.tok = ''; try { sessionStorage.removeItem('drive.tok'); } catch (_) {}
+    renderDrive(); toast('Drive backup is off. Files already in Drive stay there.');
+  };
+  window.addEventListener('online', () => driveSoon(3000));
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { renderDrive(); driveSoon(3000); } });
+  if (drv.on() && navigator.onLine) drvLib().catch(() => {});   // ready for a one-tap sign-in when the hour runs out
+  setInterval(renderDrive, 60e3);
+  renderDrive(); driveSoon(4000);
+})();
+
 function parseSurveyFile(buf) {
   const bad = new Error('That is not an Observer survey file.');
   if (buf.byteLength < 10 || new TextDecoder().decode(new Uint8Array(buf, 0, 6)) !== SW_MAGIC) throw bad;
@@ -2277,7 +2440,7 @@ if (/[?&]signin=/.test(location.search)) history.replaceState(null, '', location
 /* Updates: check for a new version on launch and every time the app comes back to the foreground
    (home-screen apps on iPhone usually resume rather than restart). When a new version takes over,
    reload into it right away, or as soon as the open stop / photo / report window is closed. */
-const busyEditing = () => BUSY > 0 || !!SYNC.running || !!S.moving || S.armed || !!G.st || !$('sheet').hidden || !$('lb').hidden || !$('ready').hidden || !$('impAsk').hidden || S.importing || $('mapPanel').dataset.mode === 'pick' || $('mapPanel').dataset.mode === 'busy';
+const busyEditing = () => BUSY > 0 || !!SYNC.running || DRIVE.running || !!S.moving || S.armed || !!G.st || !$('sheet').hidden || !$('lb').hidden || !$('ready').hidden || !$('impAsk').hidden || S.importing || $('mapPanel').dataset.mode === 'pick' || $('mapPanel').dataset.mode === 'busy';
 function applyUpdate() {
   if (!S.pendingReload) return;
   if (busyEditing()) return;

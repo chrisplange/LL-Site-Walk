@@ -62,6 +62,31 @@ When the app is hosted on Cloudflare with sync set up (see `CLOUDFLARE-SETUP.md`
 
 Hosted anywhere else (GitHub Pages, Netlify), the app works on the device only, as below.
 
+## Google Drive backup (optional)
+
+Once it's set up, **⚙ → Google Drive** in the app saves every survey to an **Observer Backups** folder in your Google Drive. It runs whenever the app is open and something changed: one `.sitewalk` file per survey, updated in place and renamed when the survey is. To restore a survey, download its file from Drive and tap **Import** in the app. You can also turn on **Also save the PDF report of the open survey**.
+
+- Backups only run while the app is open, because the surveys live on the device.
+- Google signs a browser app out after about an hour. When that happens the app shows **Drive backup is paused** with a **Sign in** button; one tap resumes. Nothing is lost in the meantime: everything still saves on the device and goes up after you sign in.
+- The app asks only for access to files it creates (`drive.file`). It can't see anything else in your Drive.
+- **Disconnect** stops backups and revokes the app's access. Files already in Drive stay there, and deleting a survey in the app doesn't delete its backup.
+
+### One-time setup in Google Cloud (about 10 minutes)
+
+1. Go to [console.cloud.google.com](https://console.cloud.google.com), sign in with the Google account that should hold the backups, and create a project (for example `Observer`).
+2. Under **APIs & Services → Library**, find **Google Drive API** and click **Enable**.
+3. Open **Google Auth Platform** (it may be labelled **OAuth consent screen**):
+   - **Branding:** app name `Observer` and your email.
+   - **Audience:** choose **External**. While the app is in **Testing**, add each Google account that will use backup under **Test users**, or click **Publish app** so any account can sign in. Publishing the `drive.file` scope doesn't need Google's review.
+   - **Data access:** add the scope `https://www.googleapis.com/auth/drive.file`.
+4. Under **Clients**, click **Create client**, then:
+   - **Application type:** Web application.
+   - **Authorized JavaScript origins:** the site's address without a path, for example `https://chrisplange.github.io`. Add a second origin for any other host you use.
+   - No redirect URIs are needed.
+5. Copy the **Client ID** (it ends in `.apps.googleusercontent.com`) into `DRIVE_CLIENT_ID` near the top of `app.js`, then change `VERSION` in `sw.js` and publish. The client ID isn't a secret; it's safe in a public repository.
+
+Until `DRIVE_CLIENT_ID` is filled in, the Google Drive option doesn't appear in the app.
+
 ## Moving a survey to another device
 
 1. On the device that has the survey, open it and go to **Survey settings → Export survey file**. This packs the plan sheets, pins, photos, arrows, dimensions and notes into one `.sitewalk` file.

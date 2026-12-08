@@ -491,6 +491,12 @@ body.editing{overflow:hidden}
 .cardmenu button + button{border-top:1px solid var(--sep-soft);border-radius:0}
 .cardscrim{position:fixed;inset:0;z-index:30;background:color-mix(in srgb,var(--window) 40%,transparent);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
 @media (prefers-reduced-motion:no-preference){.cardscrim:not([hidden]){animation:fade .2s var(--ease)}.cardscrim.leaving{animation:fadeout .18s var(--ease) forwards}}
+/* ---------- Google Drive backup ---------- */
+.menusep{height:1px;background:var(--sep-soft);margin:6px 4px}
+#driveItem{padding-left:12px}
+.drivestat{font-size:13px!important;color:var(--label3)!important}
+.drivestat.bad{color:var(--red)!important}
+.linkbtn{align-self:flex-start;border:0;background:none;padding:6px 0;font-size:15px;color:var(--red);min-height:36px}
 /* ---------- exits: everything that fades in also fades out (vanish() in app.js adds .leaving) ---------- */
 .leaving{pointer-events:none}
 .hint{transition:color var(--t) var(--ease)}
@@ -528,10 +534,14 @@ body.editing{overflow:hidden}
         <button role="menuitemradio" data-theme-opt="linen" aria-checked="false">Linen</button>
         <button role="menuitemradio" data-theme-opt="dark" aria-checked="false">Dark</button>
         <button role="menuitemradio" data-theme-opt="auto" aria-checked="false">Automatic<small>Matches your device</small></button>
+        <div class="menusep"></div>
+        <div class="menuhead">Backup</div>
+        <button role="menuitem" id="driveItem">Google Drive<small id="driveItemSub">Off</small></button>
       </div>
     </div>
   </div></header>
   <main class="wrap">
+    <div class="banner" id="driveBanner" hidden><p>Drive backup is paused. Sign in to Google to continue.</p><button id="driveBannerGo" class="btn primary">Sign in</button></div>
     <div class="banner" id="signinBanner" hidden><p>Sign-in expired. Surveys still save here, but won't sync or update until you sign in.</p><button id="signinGo" class="btn primary">Sign in</button></div>
     <div class="banner" id="installBanner" hidden><p id="installText"></p><button id="installGo" class="btn primary" hidden>Install</button><button id="installX" aria-label="Dismiss">✕</button></div>
     <div class="row listhead">
@@ -695,6 +705,22 @@ body.editing{overflow:hidden}
       <span class="spacer"></span>
       <button class="btn" id="readyClose">Close</button>
     </div>
+  </div>
+</div>
+
+<div class="modal" id="driveDlg" hidden role="dialog" aria-labelledby="driveTitle">
+  <div class="card">
+    <h3 id="driveTitle">Google Drive backup</h3>
+    <p id="driveInfo">Saves every survey to an “Observer Backups” folder in your Google Drive while the app is open. To restore one, import its file.</p>
+    <label class="check" id="drivePdfRow" hidden><input type="checkbox" id="drivePdf"> Also save the PDF report of the open survey</label>
+    <p class="drivestat" id="driveStat" hidden></p>
+    <div class="row">
+      <button class="btn primary" id="driveGo">Connect Google Drive</button>
+      <button class="btn" id="driveNow" hidden>Back up now</button>
+      <span class="spacer"></span>
+      <button class="btn" id="driveClose">Done</button>
+    </div>
+    <button class="linkbtn" id="driveOff" hidden>Disconnect</button>
   </div>
 </div>
 
