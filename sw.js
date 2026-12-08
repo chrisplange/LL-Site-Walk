@@ -4,7 +4,7 @@ const VERSION = 'observer-2.6.5';
 const ASSETS = [
   './', './index.html', './app.js', './manifest.webmanifest',
   './vendor/pdf.min.js', './vendor/pdf.worker.min.js', './vendor/jspdf.umd.min.js', './vendor/pdf-lib.min.js',
-  './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png', './icons/apple-touch-icon.png',
+  './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png', './icons/apple-touch-icon.png', './icons/favicon.svg', './icons/favicon-32.png',
   './brand/ll-logo.svg', './brand/ll-logo-h.svg', './fonts/inter-var.woff2', './fonts/TimelessSerif-Medium.woff2',
   './fonts/report/Inter-Regular.ttf', './fonts/report/Inter-Bold.ttf', './fonts/report/Inter-Italic.ttf'
 ];
