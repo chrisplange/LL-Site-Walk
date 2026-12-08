@@ -67,26 +67,45 @@ Hosted anywhere else (GitHub Pages, Netlify), the app works on the device only, 
 Once it's set up, **⚙ → Google Drive** in the app saves every survey to an **Observer Backups** folder in your Google Drive. It runs whenever the app is open and something changed: after a short pause in editing, and at least every 3 minutes during a long walk. There's one `.sitewalk` file per survey, updated in place and renamed when the survey is. To restore a survey, download its file from Drive and tap **Import** in the app. You can also turn on **Also save the PDF report of the open survey**.
 
 - Backups only run while the app is open, because the surveys live on the device.
-- Google's sign-in for a browser app lasts an hour. After that the app shows **Drive backup is paused** with a **Sign in** button, and one tap resumes. Nothing is lost in the meantime: everything still saves on the device and goes up after you sign in.
-- If a backup file is deleted or binned in Drive, the app makes a fresh one. Using a second device, or disconnecting and reconnecting, reuses the existing files instead of making duplicates.
 - The app asks only for access to files it creates (`drive.file`). It can't see anything else in your Drive.
-- **Disconnect** stops backups. If you're signed in at the time, it also removes the app's access to your Drive; otherwise remove it under **Security → Third-party connections** in your Google Account. Files already in Drive stay there, and deleting a survey in the app doesn't delete its backup.
+- If a backup file is deleted or binned in Drive, the app makes a fresh one. Using a second device, or disconnecting and reconnecting, reuses the existing files instead of making duplicates.
+- **Disconnect** stops backups and removes the app's access. Files already in Drive stay there, and deleting a survey in the app doesn't delete its backup.
 
-### One-time setup in Google Cloud (about 10 minutes)
+There are two ways to run it. **With the small Cloudflare helper (recommended)** you sign in once on each device and it keeps working. **Without it**, Google's sign-in for a browser app lasts an hour, so the app shows **Drive backup is paused · Sign in** and needs a tap to carry on. The helper is a free Cloudflare Worker (`drive-worker/worker.js` in this repo): it keeps the lasting Google permission and hands the app short passes. Photos and survey files go straight from the device to Drive, never through it.
+
+### Step 1: Google Cloud (about 10 minutes)
 
 1. Go to [console.cloud.google.com](https://console.cloud.google.com), sign in with the Google account that should hold the backups, and create a project (for example `Observer`).
 2. Under **APIs & Services → Library**, find **Google Drive API** and click **Enable**.
 3. Open **Google Auth Platform** (it may be labelled **OAuth consent screen**):
    - **Branding:** app name `Observer` and your email.
-   - **Audience:** choose **External**. While the app is in **Testing**, add each Google account that will use backup under **Test users**, or click **Publish app** so any account can sign in. Publishing the `drive.file` scope doesn't need Google's review.
+   - **Audience:** choose **External**, then click **Publish app**. Publishing the `drive.file` scope doesn't need Google's review. Leave it in **Testing** only if you must; Google then signs the helper out every 7 days, and only accounts listed under **Test users** can connect.
    - **Data access:** add the scope `https://www.googleapis.com/auth/drive.file`.
 4. Under **Clients**, click **Create client**, then:
    - **Application type:** Web application.
-   - **Authorized JavaScript origins:** the site's address without a path, for example `https://chrisplange.github.io`. Add a second origin for any other host you use.
-   - No redirect URIs are needed.
-5. Copy the **Client ID** (it ends in `.apps.googleusercontent.com`) into `DRIVE_CLIENT_ID` near the top of `app.js`, then change `VERSION` in `sw.js` and publish. The client ID isn't a secret; it's safe in a public repository.
+   - **Authorized JavaScript origins:** the site's address without a path, for example `https://chrisplange.github.io`.
+   - **Authorized redirect URIs** (helper only): `https://YOUR-WORKER.workers.dev/auth/callback`. You'll know the exact address after Step 2; come back and add it then.
+5. Keep the **Client ID** (ends in `.apps.googleusercontent.com`) and, for the helper, the **Client secret**.
 
-Until `DRIVE_CLIENT_ID` is filled in, the Google Drive option doesn't appear in the app.
+### Step 2: The Cloudflare helper (about 10 minutes, free)
+
+1. In the [Cloudflare dashboard](https://dash.cloudflare.com), go to **Workers & Pages → Create → Create Worker**, name it (for example `observer-drive`) and click **Deploy**. Note its address, like `https://observer-drive.YOUR-NAME.workers.dev`.
+2. Click **Edit code**, replace everything with the contents of `drive-worker/worker.js`, and click **Deploy**.
+3. Go to **Storage & Databases → KV → Create**, and name it `observer-drive`.
+4. Back in the Worker, go to **Settings → Bindings → Add → KV namespace**: variable name `DRIVE_KV`, namespace `observer-drive`.
+5. In **Settings → Variables and Secrets**, add:
+   - `GOOGLE_CLIENT_ID` (Text): the client ID from Step 1.
+   - `GOOGLE_CLIENT_SECRET` (Secret): the client secret from Step 1.
+   - `ALLOWED_ORIGINS` (Text): the app's address, for example `https://chrisplange.github.io`. Separate several with commas.
+6. Add `https://YOUR-WORKER.workers.dev/auth/callback` to the client's **Authorized redirect URIs** in Google Cloud (Step 1.4).
+
+The free plan allows 100,000 requests and 1,000 stored writes a day. Each backup uses a request or two, and each sign-in uses three writes.
+
+### Step 3: Turn it on in the app
+
+Put the Worker's address in `DRIVE_WORKER` near the top of `app.js`, then change `VERSION` in `sw.js` and publish. Without the helper, put the client ID in `DRIVE_CLIENT_ID` instead. Neither value is a secret. Until one of them is filled in, the Google Drive option doesn't appear in the app.
+
+To remove the app's access later from Google's side, use **Security → Third-party connections** in your Google Account; the app then shows **Reconnect**.
 
 ## Moving a survey to another device
 
