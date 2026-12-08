@@ -1919,35 +1919,53 @@ async function wfetch(path, opt = {}) {
   catch (_) { const e = new Error('Could not reach the backup server.'); e.net = true; throw e; }
   finally { clearTimeout(t); }
 }
-/* Worker sign-in. The app keeps a secret (the verifier) and opens Google by POSTing a form with its hash, so only
-   this page can start a sign-in and only this device can collect the result. Then it asks the server every few
-   seconds whether it's done: polling (not a message from that window) is what works in an installed iPhone app.
-   The pending sign-in is saved, so it carries on if the app is closed while the user is at Google. */
+/* Worker sign-in. The app keeps a secret (the verifier) and opens Google with its hash. After Google, the browser
+   that signed in lands on drive-done.html with a one-time code; the server hands the device key only to whoever
+   sends both the verifier and that code, so a sign-in link someone else made is useless to them. Where that page
+   shares storage with the app (most computers) it passes the code over by itself; in an iPhone home-screen app the
+   user types the code in. The app asks the server every few seconds whether Google is done, and the pending
+   sign-in is saved, so it carries on if the app is closed meanwhile. */
 const b64u = b => btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 async function shaHex(s) { const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)); return [...new Uint8Array(d)].map(x => x.toString(16).padStart(2, '0')).join(''); }
-function drvPrep() {                                  // ready ahead of the tap, so the form goes out inside it (pop-up rules)
+function drvPrep() {                                  // ready ahead of the tap, so the window opens inside it (pop-up rules)
   const b = new Uint8Array(32); crypto.getRandomValues(b); const v = b64u(b);
   const p = { v, id: '' }; DRIVE.next = p; shaHex(v).then(id => (p.id = id)).catch(() => {});
 }
 function drvPair() {
-  const p = DRIVE.next; drvPrep();
-  if (!p || !p.id) return Promise.reject(new Error('Not ready yet. Tap Connect again.'));
-  const f = document.createElement('form'); f.method = 'POST'; f.action = DRV_WK + '/auth/start'; f.target = '_blank'; f.hidden = true;
-  const i = document.createElement('input'); i.type = 'hidden'; i.name = 'id'; i.value = p.id; f.appendChild(i);
-  document.body.appendChild(f); f.submit(); f.remove();
+  const p = DRIVE.next;
+  if (!p || !p.id) { drvPrep(); return Promise.reject(new Error('Not ready yet. Tap Connect again.')); }
+  const ret = new URL('drive-done.html', location.href).href;
+  const w = window.open(`${DRV_WK}/auth/start?id=${p.id}&ret=${encodeURIComponent(ret)}`, '_blank');
+  if (!w) return Promise.reject(new Error('Allow pop-ups for this site, then tap Connect again.'));   // the same id can be tried again
+  drvPrep();
   const end = Date.now() + 15 * 60e3;
-  ls.set('drive.pend', JSON.stringify({ v: p.v, end }));
-  return drvPoll(p.v, end);
+  ls.set('drive.pend', JSON.stringify({ v: p.v, id: p.id, end })); ls.set('drive.done', '');
+  return drvPoll(p.v, p.id, end);
 }
-function drvPoll(v, end) {
-  DRIVE.pairing = v; renderDrive();
-  const stop = () => { if (DRIVE.pairing === v) { DRIVE.pairing = null; ls.set('drive.pend', ''); } };
+const DRV_ERR = { origin: 'The backup server is not set up for this site. Check ALLOWED_ORIGINS in Cloudflare.',
+  scope: 'Drive permission was not ticked. Tap Connect and leave it ticked.', access_denied: 'Drive access was declined.', cancelled: 'Drive access was declined.',
+  not_configured: 'The backup server is not set up yet.', code_tries: 'Too many wrong codes. Tap Connect to sign in again.' };
+function drvPoll(v, id, end) {
+  DRIVE.pairing = v; DRIVE.needCode = false; DRIVE.code = ''; DRIVE.codeErr = ''; renderDrive();
+  const stop = () => { if (DRIVE.pairing === v) { DRIVE.pairing = null; DRIVE.needCode = false; DRIVE.code = ''; DRIVE.codeErr = ''; ls.set('drive.pend', ''); ls.set('drive.done', ''); } };
   return new Promise((ok, no) => {
+    let timer = 0, busy = false;
+    const later = () => { clearTimeout(timer); timer = setTimeout(tick, document.visibilityState === 'visible' ? 2000 : 4000); };
+    const fail = msg => { stop(); renderDrive(); no(new Error(msg)); };
     const tick = async () => {
+      if (busy) return; clearTimeout(timer);
       if (DRIVE.pairing !== v) return no(new Error('not ready'));             // superseded by a new sign-in, or disconnected
-      if (Date.now() > end) { stop(); return no(new Error('Sign-in took too long. Tap Connect to try again.')); }
+      if (Date.now() > end) return fail('Sign-in took too long. Tap Connect to try again.');
+      let done = null; try { done = JSON.parse(ls.get('drive.done', '') || 'null'); } catch (_) {}
+      if (done && done.id === id) {                                          // handed over by drive-done.html in this browser
+        if (done.error) return fail(DRV_ERR[done.error] || 'Google could not finish the sign-in. Tap Connect to try again.');
+        if (done.code && !DRIVE.code) DRIVE.code = done.code;
+      }
+      if (DRIVE.needCode && !DRIVE.code) return later();                     // waiting for the user to type the code
+      busy = true;
       try {
-        const r = await wfetch('/pair', { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ verifier: v }) });
+        const sent = DRIVE.code;
+        const r = await wfetch('/pair', { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(sent ? { verifier: v, code: sent } : { verifier: v }) });
         const o = await r.json().catch(() => ({}));
         if (DRIVE.pairing !== v) return no(new Error('not ready'));
         if (o.key) {
@@ -1955,23 +1973,23 @@ function drvPoll(v, end) {
           if (o.access_token) { DRIVE.tok = o.access_token; DRIVE.exp = Date.now() + (+o.expires_in || 3600) * 1000; ls.set('drive.tok', JSON.stringify({ tok: DRIVE.tok, exp: DRIVE.exp })); }
           return ok();
         }
-        if (o.error) {
-          stop();
-          return no(new Error(o.error === 'origin' ? 'The backup server is not set up for this site. Check ALLOWED_ORIGINS in Cloudflare.'
-            : o.error === 'scope' ? 'Drive permission was not ticked. Tap Connect and leave it ticked.'
-            : o.error === 'access_denied' || o.error === 'cancelled' ? 'Drive access was declined.'
-            : o.error === 'not_configured' ? 'The backup server is not set up yet.'
-            : 'Google could not finish the sign-in. Tap Connect to try again.'));
-        }
+        if (o.ready) { if (!DRIVE.needCode) { DRIVE.needCode = true; renderDrive(); setTimeout(() => { if (!$('driveDlg').hidden && !$('driveCodeRow').hidden) $('driveCode').focus(); }, 50); } }
+        else if (o.error === 'bad_code') { DRIVE.code = ''; ls.set('drive.done', ''); DRIVE.codeErr = `That code isn’t right. ${o.left} ${o.left === 1 ? 'try' : 'tries'} left.`; renderDrive(); }
+        else if (o.error) return fail(DRV_ERR[o.error] || 'Google could not finish the sign-in. Tap Connect to try again.');
       } catch (_) { /* offline for a moment: keep asking */ }
-      setTimeout(tick, document.visibilityState === 'visible' ? 2000 : 4000);
+      finally { busy = false; }
+      later();
     };
-    setTimeout(tick, 2000);
+    DRIVE.kick = () => { if (DRIVE.pairing === v) tick(); };
+    timer = setTimeout(tick, 2000);
   });
 }
+const drvDrops = () => { try { const a = JSON.parse(ls.get('drive.drop', '[]')); return Array.isArray(a) ? a : []; } catch (_) { return []; } };
 async function drvForgetKey() {                       // tell the server this device is done; retried until it hears it
-  const key = ls.get('drive.drop', ''); if (!key || DRV_MODE !== 'worker') return;
-  try { const r = await wfetch('/forget', { headers: { Authorization: 'Bearer ' + key } }); if (r.ok || r.status === 401) ls.set('drive.drop', ''); } catch (_) {}
+  if (DRV_MODE !== 'worker') return;
+  for (const key of drvDrops()) {
+    try { const r = await wfetch('/forget', { headers: { Authorization: 'Bearer ' + key } }); if (r.ok || r.status === 401) ls.set('drive.drop', JSON.stringify(drvDrops().filter(k => k !== key))); } catch (_) { return; }
+  }
 }
 function drvLib() {                                   // Google's sign-in script, fetched only when Drive backup is used
   if (DRIVE.lib) return DRIVE.lib;
@@ -2134,8 +2152,9 @@ function renderDrive() {
   const wk = DRV_MODE === 'worker';
   $('driveBanner').hidden = !paused;
   $('driveBanner').querySelector('p').textContent = wk ? 'Drive backup stopped: its access was removed. Reconnect to continue.' : 'Drive backup is paused. Sign in to Google to continue.';
-  $('driveBannerGo').textContent = DRIVE.pairing ? 'Waiting for Google…' : wk ? 'Reconnect' : 'Sign in';
-  $('driveBannerGo').disabled = !!DRIVE.pairing;
+  $('driveBannerGo').textContent = DRIVE.pairing ? 'Finish sign-in' : wk ? 'Reconnect' : 'Sign in';
+  $('driveCodeRow').hidden = !(DRIVE.pairing && DRIVE.needCode);
+  $('driveCodeErr').textContent = DRIVE.codeErr || ''; $('driveCodeErr').hidden = !DRIVE.codeErr;
   $('driveGo').textContent = DRIVE.pairing ? 'Start sign-in again' : !on ? 'Connect Google Drive' : wk ? 'Reconnect Google Drive' : 'Sign in to Google';
   $('driveGo').classList.toggle('primary', !DRIVE.pairing);
   $('driveGo').hidden = on && !paused && !DRIVE.pairing;
@@ -2144,7 +2163,7 @@ function renderDrive() {
   $('driveOff').hidden = !on; $('drivePdfRow').hidden = !on; $('drivePdf').checked = ls.get('drive.pdf', '') === '1';
   const st = $('driveStat');
   st.hidden = !on && !DRIVE.pairing; st.classList.toggle('bad', !DRIVE.pairing && (!!DRIVE.err || paused));
-  st.textContent = DRIVE.pairing ? 'Waiting for Google… Finish signing in on the page that opened, then come back here. If that page didn’t open or you closed it, tap Start sign-in again.' : paused ? (wk ? 'Stopped: Drive access was removed. Reconnect to continue.' : 'Paused: Google sign-in has run out. Sign in to continue.') : DRIVE.running ? 'Backing up…' : DRIVE.err ? DRIVE.err : last ? `Last backup ${drvAgo(last)}.` : 'Connected. The first backup starts shortly.';
+  st.textContent = DRIVE.pairing ? (DRIVE.needCode ? 'Signed in at Google. Type the 8-digit code it showed you to finish.' : 'Waiting for Google… Finish signing in on the page that opened, then come back here. If that page didn’t open or you closed it, tap Start sign-in again.') : paused ? (wk ? 'Stopped: Drive access was removed. Reconnect to continue.' : 'Paused: Google sign-in has run out. Sign in to continue.') : DRIVE.running ? 'Backing up…' : DRIVE.err ? DRIVE.err : last ? `Last backup ${drvAgo(last)}.` : 'Connected. The first backup starts shortly.';
 }
 async function driveConnect() {
   const first = !drv.on();
@@ -2159,24 +2178,32 @@ function driveConnected(first) {
 (function attachDrive() {
   if (!DRV_MODE) { renderDrive(); return; }
   const closeDlg = () => { vanish($('driveDlg')); $('gearBtn').focus(); };   // a sign-in in progress keeps waiting
-  $('driveItem').onclick = () => {
+  const openDlg = () => {
     $('gearMenu').hidden = true; $('gearBtn').setAttribute('aria-expanded', 'false');
     if (navigator.onLine && DRV_MODE === 'gis') drvLib().catch(() => {});
     renderDrive(); appear($('driveDlg'));
-    ([$('driveGo'), $('driveNow'), $('driveClose')].find(b => !b.hidden) || $('driveClose')).focus();
+    ([$('driveCode'), $('driveGo'), $('driveNow'), $('driveClose')].find(b => !b.hidden && !b.closest('[hidden]')) || $('driveClose')).focus();
   };
+  $('driveItem').onclick = openDlg;
+  $('driveCodeRow').onsubmit = e => {
+    e.preventDefault();
+    const c = $('driveCode').value.replace(/\D/g, '');
+    if (c.length !== 8) { DRIVE.codeErr = 'The code has 8 digits.'; renderDrive(); return; }
+    DRIVE.code = c; DRIVE.codeErr = ''; $('driveCode').value = ''; renderDrive(); DRIVE.kick && DRIVE.kick();
+  };
+  window.addEventListener('storage', e => { if (e.key === 'drive.done' && DRIVE.kick) DRIVE.kick(); });
   $('driveClose').onclick = closeDlg;
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('driveDlg').hidden) closeDlg(); });
   $('driveGo').onclick = driveConnect;
-  $('driveBannerGo').onclick = driveConnect;
+  $('driveBannerGo').onclick = () => DRIVE.pairing ? openDlg() : driveConnect();
   $('driveNow').onclick = () => driveRun(true);
   $('drivePdf').onchange = e => { ls.set('drive.pdf', e.target.checked ? '1' : ''); if (e.target.checked) driveSoon(1500); };
   $('driveOff').onclick = () => {
-    ls.set('drive.on', ''); ls.set('drive.last', ''); clearTimeout(DRIVE.timer); DRIVE.err = ''; DRIVE.pairing = null; ls.set('drive.pend', '');
+    ls.set('drive.on', ''); ls.set('drive.last', ''); clearTimeout(DRIVE.timer); DRIVE.err = ''; DRIVE.pairing = null; DRIVE.needCode = false; ls.set('drive.pend', ''); ls.set('drive.done', '');
     let revoked = false;
     if (DRV_MODE === 'worker') {                      // this device only: other devices signed in to the same Google account keep backing up
       const key = ls.get('drive.key', ''); ls.set('drive.key', '');
-      if (key) { ls.set('drive.drop', key); drvForgetKey(); }
+      if (key) { ls.set('drive.drop', JSON.stringify([...drvDrops(), key])); drvForgetKey(); }
     } else {
       revoked = drvTokLive() && !!window.google?.accounts?.oauth2;
       if (revoked) try { google.accounts.oauth2.revoke(DRIVE.tok, () => {}); } catch (_) {}
@@ -2191,11 +2218,11 @@ function driveConnected(first) {
     drvPrep(); drvForgetKey();
     try {                                             // a sign-in that was still going when the app closed
       const pd = JSON.parse(ls.get('drive.pend', '') || 'null');
-      if (pd && pd.v && pd.end > Date.now()) { const first = !drv.on(); drvPoll(pd.v, pd.end).then(() => driveConnected(first), e => { renderDrive(); if (e.message !== 'not ready') toast(e.message, 4000); }); }
+      if (pd && pd.v && pd.id && pd.end > Date.now()) { const first = !drv.on(); drvPoll(pd.v, pd.id, pd.end).then(() => driveConnected(first), e => { renderDrive(); if (e.message !== 'not ready') toast(e.message, 4000); }); }
       else ls.set('drive.pend', '');
     } catch (_) { ls.set('drive.pend', ''); }
   }
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { renderDrive(); driveSoon(3000); } });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { renderDrive(); driveSoon(3000); DRIVE.kick && DRIVE.kick(); } });
   if (DRV_MODE === 'gis' && drv.on() && navigator.onLine) drvLib().catch(() => {});   // ready for a one-tap sign-in when the hour runs out
   setInterval(renderDrive, 60e3);
   renderDrive(); driveSoon(4000);

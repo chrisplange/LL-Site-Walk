@@ -8,23 +8,26 @@
      ALLOWED_ORIGINS       text    the app's address(es), comma-separated, e.g. https://chrisplange.github.io
    Binding: a KV namespace bound as DRIVE_KV.
 
-   Sign-in
-     The app makes a secret (the verifier) and keeps it. It opens Google by POSTing a form to /auth/start with
-     id = sha256(verifier). Browsers always say which site sent a form POST, so only the app's own page can start a
-     sign-in: a link or another website cannot. Each id is used once. When Google comes back, the result is held under
-     that id, and /pair gives it out only to whoever sends the verifier itself, which never leaves the device.
+   How sign-in stays safe
+     The app keeps a secret (the verifier) and opens /auth/start with id = sha256(verifier). After Google, the
+     browser that signed in is sent back to the app's own site with a one-time code. To collect the device key, the
+     app must send both the verifier and that code. So whoever started a sign-in also needs the code from the browser
+     that finished it: someone who sends you a sign-in link of their own gets nothing, because the code reaches only
+     you. On a computer the app picks the code up by itself; in an iPhone home-screen app you type it in once.
+     Wrong codes are limited to 3 tries.
 
    Endpoints
-     POST /auth/start  (form: id)       send the user to Google; only from the app's page
-     GET  /auth/callback                Google comes back here; holds the result; shows "Connected" or what went wrong
-     POST /pair   {verifier}            the app collects its device key once sign-in has finished
+     GET  /auth/start?id=…&ret=…        send the user to Google (ret: the app's sign-in-finished page)
+     GET  /auth/callback                Google comes back here; holds the result; sends the browser to ret with the code
+     POST /pair   {verifier, code?}     → {pending} | {ready} (code needed) | {key, access_token, expires_in} | {error}
      POST /token  (Bearer <device key>) → { access_token, expires_in }
      POST /forget (Bearer <device key>) this device stops using the permission; other devices keep theirs */
 
 const SCOPE = 'https://www.googleapis.com/auth/drive.file';
 const PAIR_TTL = 15 * 60;            // seconds a sign-in may take
 const KEEP_TTL = 5 * 60;             // a collected result can be collected again for this long (a reply lost on the way)
-const ID_RE = /^[A-Za-z0-9_-]{32,128}$/;
+const TRIES = 3;                     // wrong codes allowed before the sign-in is thrown away
+const ID_RE = /^[A-Za-z0-9_-]{32,128}$/, CODE_RE = /^\d{8}$/;
 const norm = s => s.trim().replace(/\/+$/, '').toLowerCase();
 
 export default {
@@ -34,59 +37,64 @@ export default {
     const okOrigin = !!origin && origin !== 'null' && allowed.includes(origin);
     const cors = req.headers.get('Origin') ? { 'Access-Control-Allow-Origin': req.headers.get('Origin'), 'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Allow-Methods': 'POST, OPTIONS', 'Access-Control-Max-Age': '86400', Vary: 'Origin' } : {};
     // Error replies carry CORS headers too, so the app can say "not set up for this site" instead of waiting.
-    // Successful replies only ever go to an allowed site.
     const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...(okOrigin || status >= 400 ? cors : {}) } });
     try {
       if (req.method === 'OPTIONS') return new Response(null, { status: okOrigin ? 204 : 403, headers: okOrigin ? cors : {} });
       if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !env.DRIVE_KV) return url.pathname.startsWith('/auth/') ? page('The backup helper is not set up yet (its Google settings or storage are missing).', 500) : json({ error: 'not_configured' }, 500);
       const KV = env.DRIVE_KV, redirect = url.origin + '/auth/callback';
-      const hold = (id, o) => KV.put('pair:' + id, JSON.stringify(o), { expirationTtl: PAIR_TTL });
 
-      if (url.pathname === '/auth/start') {
-        if (req.method !== 'POST' || !okOrigin) return page('Open Observer and start from ⚙ → Google Drive → Connect.', 403);
-        const id = String((await req.formData().catch(() => null))?.get('id') || '');
-        if (!ID_RE.test(id)) return page('That sign-in request is not valid. Go back to Observer and tap Connect again.', 400);
-        if (await KV.get('used:' + id)) return page('This sign-in was already started. Go back to Observer and tap Connect again.', 400);
-        const state = rand();
-        await KV.put('used:' + id, '1', { expirationTtl: PAIR_TTL });
-        await KV.put('state:' + state, id, { expirationTtl: PAIR_TTL });
+      if (req.method === 'GET' && url.pathname === '/auth/start') {
+        // Writes nothing: the sign-in's details travel in a signed state, so nobody can use up storage by calling this.
+        const id = url.searchParams.get('id') || '', ret = url.searchParams.get('ret') || '';
+        if (!ID_RE.test(id) || !okReturn(ret, allowed)) return page('That sign-in link is not valid. Go back to Observer and tap Connect again.', 400);
+        const state = await sign(env, { id, ret, exp: Date.now() + PAIR_TTL * 1000 });
         const g = new URL('https://accounts.google.com/o/oauth2/v2/auth');
         g.search = new URLSearchParams({ client_id: env.GOOGLE_CLIENT_ID, redirect_uri: redirect, response_type: 'code', scope: SCOPE,
           access_type: 'offline', prompt: 'consent', include_granted_scopes: 'true', state }).toString();
-        return new Response(null, { status: 303, headers: { Location: g.toString(), 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' } });
+        return new Response(null, { status: 302, headers: { Location: g.toString(), 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' } });
       }
 
       if (req.method === 'GET' && url.pathname === '/auth/callback') {
-        const state = url.searchParams.get('state') || '', code = url.searchParams.get('code') || '';
-        const id = ID_RE.test(state) ? await KV.get('state:' + state) : null;
-        if (!id) return page('This sign-in has expired. Go back to Observer and tap Connect again.', 400);
-        await KV.delete('state:' + state);
-        if (await KV.get('pair:' + id)) return page('This sign-in has already finished. Go back to Observer.', 400);
+        const st = await unsign(env, url.searchParams.get('state') || '');
+        if (!st || !(st.exp > Date.now()) || !ID_RE.test(st.id || '') || !okReturn(st.ret, allowed)) return page('This sign-in has expired. Go back to Observer and tap Connect again.', 400);
+        const back = (o, status = 303) => { const u = new URL(st.ret); u.hash = new URLSearchParams({ id: st.id, ...o }).toString();
+          return new Response(null, { status, headers: { Location: u.toString(), 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' } }); };
+        const hold = o => KV.put('pair:' + st.id, JSON.stringify(o), { expirationTtl: PAIR_TTL });
+        if (await KV.get('pair:' + st.id)) return page('This sign-in has already finished. Go back to Observer.', 400);   // an error never replaces a result
+        const code = url.searchParams.get('code') || '';
         if (url.searchParams.get('error') || !code) {
-          await hold(id, { error: url.searchParams.get('error') === 'access_denied' ? 'access_denied' : 'cancelled' });
-          return page('Drive access was not given. You can close this page.', 200);
+          const e = url.searchParams.get('error') === 'access_denied' ? 'access_denied' : 'cancelled';
+          await hold({ error: e }); return back({ error: e });
         }
         let t;
         try { t = await google({ code, client_id: env.GOOGLE_CLIENT_ID, client_secret: env.GOOGLE_CLIENT_SECRET, redirect_uri: redirect, grant_type: 'authorization_code' }); }
-        catch (e) { await hold(id, { error: 'exchange' }); return page('Google could not finish the sign-in. Go back to Observer and tap Connect again.', 502); }
-        if (!String(t.scope || '').split(' ').includes(SCOPE)) {
-          await hold(id, { error: 'scope' });
-          return page('Observer needs permission to save its files to your Drive. Go back and tap Connect again, and leave the Drive box ticked.', 200);
+        catch (e) {
+          if (e.code === 'invalid_grant' && await KV.get('pair:' + st.id)) return page('This sign-in has already finished. Go back to Observer.', 400);
+          await hold({ error: 'exchange' }); return back({ error: 'exchange' });
         }
-        if (!t.refresh_token) { await hold(id, { error: 'no_refresh' }); return page('Google did not grant lasting access. Go back to Observer and tap Connect again.', 502); }
-        // The lasting permission waits here, short-lived, until the app collects it; an abandoned sign-in simply expires.
-        await hold(id, { key: rand(48), rt: t.refresh_token, access_token: t.access_token, expires_in: t.expires_in });
-        return page('Connected. Go back to Observer: backups start in a moment. You can close this page.', 200, true);
+        if (!String(t.scope || '').split(' ').includes(SCOPE)) { await hold({ error: 'scope' }); return back({ error: 'scope' }); }
+        if (!t.refresh_token) { await hold({ error: 'no_refresh' }); return back({ error: 'no_refresh' }); }
+        // The lasting permission waits here, short-lived, until the app collects it with the code; an abandoned sign-in expires.
+        const pin = String(100000000 + rnd32() % 100000000).slice(1);
+        await hold({ key: rand(48), rt: t.refresh_token, access_token: t.access_token, expires_in: t.expires_in, pin: await sha(pin + st.id), tries: 0 });
+        return back({ code: pin });
       }
 
       if (req.method === 'POST' && url.pathname === '/pair') {
         if (!okOrigin) return json({ error: 'origin' }, 403);
-        const { verifier } = await req.json().catch(() => ({}));
+        const { verifier, code } = await req.json().catch(() => ({}));
         if (!ID_RE.test(verifier || '')) return json({ error: 'bad_pair' }, 400);
         const id = await sha(verifier), v = await KV.get('pair:' + id);
         if (!v) return json({ pending: true });
         const o = JSON.parse(v);
         if (o.error) return json({ error: o.error }, 403);
+        if (!code) return json({ ready: true });                          // finished at Google; the code is needed now
+        if (!CODE_RE.test(code) || await sha(code + id) !== o.pin) {
+          o.tries = (o.tries || 0) + 1;
+          if (o.tries >= TRIES) { await KV.delete('pair:' + id); return json({ error: 'code_tries' }, 403); }
+          await KV.put('pair:' + id, JSON.stringify(o), { expirationTtl: o.rt ? PAIR_TTL : KEEP_TTL });
+          return json({ error: 'bad_code', left: TRIES - o.tries }, 403);
+        }
         if (o.rt) {                                                        // first collection: the device key starts working
           await KV.put('dev:' + await sha(o.key), JSON.stringify({ rt: o.rt, at: Date.now() }));
           delete o.rt; await KV.put('pair:' + id, JSON.stringify(o), { expirationTtl: KEEP_TTL });
@@ -110,24 +118,40 @@ export default {
       }
       return json({ error: 'not_found' }, 404);
     } catch (e) {
-      return json({ error: 'server', message: String(e && e.message || e) }, 500);
+      return url.pathname.startsWith('/auth/') ? page('Something went wrong on the backup helper. Go back to Observer and tap Connect again.', 500) : json({ error: 'server', message: String(e && e.message || e) }, 500);
     }
   }
 };
 
+function okReturn(ret, allowed) {                   // the sign-in-finished page must be on the app's own site
+  try { const u = new URL(ret); return u.protocol === 'https:' || u.hostname === 'localhost' ? allowed.includes(norm(u.origin)) && !u.username && !u.password : false; } catch (_) { return false; }
+}
 async function google(params) {
   const r = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(params) });
   const o = await r.json().catch(() => ({}));
   if (!r.ok) { const e = new Error(o.error_description || o.error || 'Google said ' + r.status); e.code = o.error; throw e; }
   return o;
 }
-function rand(n = 32) { const b = new Uint8Array(n); crypto.getRandomValues(b); return btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
+const b64u = b => btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const unb64u = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+function rand(n = 32) { const b = new Uint8Array(n); crypto.getRandomValues(b); return b64u(b); }
+function rnd32() { const b = new Uint32Array(1); crypto.getRandomValues(b); return b[0]; }
 async function sha(s) { const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)); return [...new Uint8Array(d)].map(b => b.toString(16).padStart(2, '0')).join(''); }
+async function hmacKey(env) { return crypto.subtle.importKey('raw', new TextEncoder().encode('observer-drive-state|' + env.GOOGLE_CLIENT_SECRET), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign', 'verify']); }
+async function sign(env, o) {
+  const body = b64u(new TextEncoder().encode(JSON.stringify(o)));
+  return body + '.' + b64u(new Uint8Array(await crypto.subtle.sign('HMAC', await hmacKey(env), new TextEncoder().encode(body))));
+}
+async function unsign(env, s) {
+  const [body, mac] = String(s).split('.');
+  if (!body || !mac) return null;
+  try { if (!await crypto.subtle.verify('HMAC', await hmacKey(env), unb64u(mac), new TextEncoder().encode(body))) return null; return JSON.parse(new TextDecoder().decode(unb64u(body))); }
+  catch (_) { return null; }
+}
 function page(msg, status, ok) {
   const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   return new Response(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Observer · Google Drive</title>
 <body style="margin:0;min-height:100vh;display:grid;place-items:center;background:#f6f4f1;color:#2b2927;font:17px/1.45 -apple-system,system-ui,sans-serif">
-<main style="max-width:420px;padding:28px;text-align:center"><p style="font-size:34px;margin:0 0 8px">${ok ? '✓' : '!'}</p><p>${esc(msg)}</p></main>
-${ok ? '<script>setTimeout(function(){try{window.close()}catch(e){}},1200)</script>' : ''}`,
+<main style="max-width:420px;padding:28px;text-align:center"><p style="font-size:34px;margin:0 0 8px">${ok ? '✓' : '!'}</p><p>${esc(msg)}</p></main>`,
     { status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY' } });
 }

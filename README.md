@@ -101,7 +101,9 @@ There are two ways to run it. **With the small Cloudflare helper (recommended)**
 
 The free plan allows 100,000 requests and 1,000 stored writes a day. Each backup uses a request or two, and each sign-in uses about five writes.
 
-Only the app's own page can start a sign-in (the helper checks which site sent it), and only the device that started it can collect the result. A link or another website can't connect someone's Drive to a stranger. If you change the helper's code, paste the new `drive-worker/worker.js` into **Edit code** and click **Deploy** again.
+**Signing in on an iPhone home-screen app.** After Google, the sign-in page shows an 8-digit code. Type it into Observer to finish, once per device. On a computer the app picks the code up by itself. The code is what keeps a sign-in link someone else made from giving them access: it reaches only the browser that signed in. Wrong codes are limited to 3 tries.
+
+If you change the helper's code, paste the new `drive-worker/worker.js` into **Edit code** and click **Deploy** again.
 
 ### Step 3: Turn it on in the app
 
