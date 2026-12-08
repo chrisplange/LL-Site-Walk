@@ -65,12 +65,13 @@ async function shrink(file, max = 2048, q = 0.82) {
 
 /* Room dimensions: stored as typed on the stop (p.dims = {w, d, h}); a bare number is read as feet. */
 const DIM_KEYS = [['w', 'Width', 'W'], ['d', 'Depth', 'D'], ['h', 'Ceiling', 'Clg']];
-/* Shown as 24' or 24' 6": reads 24, .5, 12,5, 24', 24' 6", 24'6, 24 6, 24-6, 24ft 6in, 6in. Anything else stays as typed. */
+/* Shown as 24' or 24' 6": reads 24, .5, 12,5, 24', 24' 6", 24'6, 24'-6, 24 6, 24ft 6in, 6in. Anything else (1,000, a range like
+   8-10) stays as typed. */
 const DIM_N = '(\\d+(?:\\.\\d*)?|\\.\\d+)', DIM_FT = `(?:'|ft\\.?|feet|foot)`, DIM_IN = '(?:"|in\\.?|inch(?:es)?)';
-const DIM_RES = [new RegExp(`^${DIM_N}\\s*${DIM_FT}?$`), new RegExp(`^(\\d+)(?:\\s*${DIM_FT}\\s*-?|\\s*-|\\s)\\s*${DIM_N}\\s*${DIM_IN}?$`), new RegExp(`^${DIM_N}\\s*${DIM_IN}$`)];
+const DIM_RES = [new RegExp(`^${DIM_N}\\s*${DIM_FT}?$`), new RegExp(`^(\\d+)(?:\\s*${DIM_FT}\\s*-?|\\s)\\s*${DIM_N}\\s*${DIM_IN}?$`), new RegExp(`^${DIM_N}\\s*${DIM_IN}$`)];
 const dimVal = v => {
   v = String(v || '').trim();
-  const t = v.toLowerCase().replace(/[’′‘]/g, "'").replace(/[”″“]|''/g, '"').replace(/(\d),(\d)/g, '$1.$2'), n = x => String(+x);
+  const t = v.toLowerCase().replace(/[’′‘]/g, "'").replace(/[”″“]|''/g, '"').replace(/^(\d+),(\d{1,2})(?=\D*$)/, '$1.$2'), n = x => String(+x);
   let m;
   if ((m = t.match(DIM_RES[0]))) return n(m[1]) + "'";
   if ((m = t.match(DIM_RES[1])) && +m[2] < 12) return `${n(m[1])}' ${n(m[2])}"`;
@@ -746,7 +747,7 @@ $('sIssue').onchange = async () => {
   const p = sel(); if (!p) return;
   p.issue = $('sIssue').checked;
   $('sIssueBox').classList.toggle('on', p.issue);
-  await saveStop(p);
+  await saveStopQ(p);
   renderMap(); renderStops(); renderIssueCount();
 };
 
@@ -910,13 +911,13 @@ async function drawEnd() {
   const id = p.photos[lbIdx];
   p.marks = p.marks || {};
   p.marks[id] = [...photoMarks(p, id), { x1: r4(a.x1), y1: r4(a.y1), x2: r4(a.x2), y2: r4(a.y2) }];
-  await saveStop(p); renderMarks(); renderSheet(false);
+  await saveStopQ(p); renderMarks(); renderSheet(false);
 }
 $('lbUndo').onclick = async () => {
   const p = sel(); if (!p) return; const id = p.photos[lbIdx];
   const m = photoMarks(p, id); if (!m.length) return;
   p.marks[id] = m.slice(0, -1); if (!p.marks[id].length) delete p.marks[id];
-  await saveStop(p); renderMarks(); renderSheet(false);
+  await saveStopQ(p); renderMarks(); renderSheet(false);
 };
 
 /* Photo viewer zoom: pinch, one-finger pan while zoomed, double-tap, ctrl/trackpad pinch on desktop */
@@ -989,11 +990,11 @@ function lbZoomTo(s, fx, fy) { // fx, fy: point relative to the viewer centre
 })();
 twoTap($('lbDel'), 'Remove', 'Tap again to remove', async () => {
   const p = sel(); if (!p) return;
-  const gone = p.photos[lbIdx];
+  const gone = p.photos[lbIdx], before = { photos: p.photos, marks: p.marks && { ...p.marks }, captions: p.captions && { ...p.captions } };
   p.photos = p.photos.filter((_, i) => i !== lbIdx);
   if (p.marks) delete p.marks[gone];
   if (p.captions) delete p.captions[gone];
-  await saveStop(p);
+  try { await saveStop(p); } catch (_) { Object.assign(p, before); return; } // not saved: keep the photo
   try { await idb.del('blobs', gone); } catch (_) {}
   dropURL(gone);
   $('lb').hidden = true; renderSurvey(); toast('Photo removed');
