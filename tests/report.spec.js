@@ -35,3 +35,15 @@ test('builds a PDF report with the survey, its pins, photos and issues', async (
   }
   expect(pages.at(-1)).toMatch(new RegExp(`Page ${pages.length} of ${pages.length}`));
 });
+
+test('the share button says Share on a wide screen, and is icon-only on a phone', async ({ page }) => {
+  await openApp(page);
+  await newSurvey(page, 'Savanna exhibit');
+  await loadPlan(page);
+  const share = page.getByRole('button', { name: 'Share report' }), word = page.locator('#reportBtn .lbl');
+  await expect(word).toBeHidden();
+  expect((await share.boundingBox()).width).toBe(44);
+  await page.setViewportSize({ width: 1180, height: 820 });   // iPad in landscape: plan and pin list side by side
+  await expect(word).toHaveText('Share');
+  await expect(word).toBeVisible();
+});

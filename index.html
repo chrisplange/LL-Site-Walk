@@ -328,6 +328,7 @@ details.settings .in{padding:4px 16px 16px;display:flex;flex-direction:column;ga
 .iconbtn .spin{display:none;width:18px;height:18px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%}
 .iconbtn[aria-busy="true"] svg{display:none}
 .iconbtn[aria-busy="true"] .spin{display:block;animation:spin .8s linear infinite}
+.iconbtn .lbl{display:none}
 @keyframes spin{to{transform:rotate(360deg)}}
 @keyframes spinfade{from{opacity:.3}}
 @media (prefers-reduced-motion:reduce){.iconbtn[aria-busy="true"] .spin{animation:spinfade 1s ease-in-out infinite alternate}}
@@ -341,6 +342,9 @@ details.settings .in{padding:4px 16px 16px;display:flex;flex-direction:column;ga
     grid-template-columns:minmax(0,1.75fr) minmax(320px,1fr);grid-template-rows:auto minmax(0,1fr);gap:14px 28px;padding-block:16px}
   #surveyView.split .shead{grid-column:1 / -1;flex-direction:row;align-items:center;gap:16px}
   #surveyView.split .shead .stitle{flex:1;min-width:0}
+  /* Room to spare: the share button says Share */
+  #surveyView.split #reportBtn{width:auto;gap:8px;padding:0 18px 0 15px;border-radius:22px;font-weight:600;font-size:15px;letter-spacing:-.01em}
+  #surveyView.split #reportBtn .lbl{display:inline}
   #surveyView.split .leftcol{min-height:0;gap:10px}
   #surveyView.split #mapPanel{flex:1;min-height:0;display:flex;flex-direction:column}
   #surveyView.split .mapscroll{flex:1;max-height:none;min-height:0}
@@ -619,7 +623,7 @@ body.editing{overflow:hidden}
       <input id="svName" aria-label="Survey name" maxlength="90" placeholder="Name this survey">
       <div class="meta"><span><b id="cStops">0</b> <span id="cStopsLbl">pins</span></span><span><b id="cPhotos">0</b> photos</span><span id="cIssuesWrap" hidden><b id="cIssues" style="color:var(--issue)">0</b><span id="cIssuesLbl"> issues</span></span><span id="svSurveyor"></span></div>
     </div>
-    <button class="iconbtn" id="reportBtn" aria-label="Share report" title="Share report"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5M5 12v8h14v-8"/></svg><span class="spin" aria-hidden="true"></span></button>
+    <button class="iconbtn" id="reportBtn" aria-label="Share report" title="Share report"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5M5 12v8h14v-8"/></svg><span class="spin" aria-hidden="true"></span><span class="lbl" aria-hidden="true">Share</span></button>
     </div>
     <div class="leftcol">
       <section class="panel" id="mapPanel" aria-label="Site plan"></section>
