@@ -11,12 +11,19 @@ export const PLAN_PDF_3_PAGES = 'tests/fixtures/plans-3-pages.pdf';   // sheets 
    black-and-white image on the right (black block on white). pdf.js decodes both with its WebAssembly decoders. */
 export const PLAN_PDF_SCANNED = 'tests/fixtures/plan-scanned-images.pdf';
 
-/* `page` fails the test on any uncaught error in the app, the most common sign of a broken change. */
+/* `page` fails the test on any uncaught error in the app, the most common sign of a broken change.
+   When a test fails, the app's console messages and its last on-screen message (toast) go into the test output,
+   so a failure on GitHub can be understood from the log alone. */
 export const test = base.extend({
-  page: async ({ page }, use) => {
-    const errors = [];
+  page: async ({ page }, use, testInfo) => {
+    const errors = [], consoleLog = [];
     page.on('pageerror', e => errors.push(e.message));
+    page.on('console', m => consoleLog.push(`[${m.type()}] ${m.text()}`.slice(0, 500)));
     await use(page);
+    if (testInfo.status !== testInfo.expectedStatus) {
+      const toast = await page.locator('#toast').textContent({ timeout: 1000 }).catch(() => null);
+      console.log(`\n--- ${testInfo.title} [${testInfo.project.name}]\nLast toast: ${toast || '(none)'}\nConsole:\n${consoleLog.join('\n') || '(empty)'}\n---`);
+    }
     expect(errors, 'uncaught errors in the app').toEqual([]);
   },
 });
