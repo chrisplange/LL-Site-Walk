@@ -1678,6 +1678,7 @@ async function buildReport(progress) {
   // Stops with photos always start on a fresh page, so a stop's title never sits apart from its photos
   const hasPhotos = p => (p.photos?.length || 0) > 0;
   if (stops.length && hasPhotos(stops[0]) && y > CT) { doc.addPage(); y = CT; }
+  if (stops.length) ensure(30 + 80);                 // the heading never sits alone at the foot of a page
   sectionHead('Pin details');
   const detailsTop = { page: pageNo(), y };
   let done = 0;
@@ -1747,11 +1748,11 @@ async function buildReport(progress) {
       if (h > colW * 1.3) { h = colW * 1.3; w = h * im.w / im.h; }
       return { im, w, h, label: `${p.n}.${j + 1}`, name: photoName(p, ph[j]) };
     };
-    const captions = row => { font('normal'); doc.setFontSize(8.5); row.forEach(q => { q.lines = doc.splitTextToSize(`Photo ${q.label}${q.name ? ' — ' + q.name : ''}`, colW).slice(0, 2); }); return Math.max(...row.map(q => q.lines.length)) * 10.5; };
+    const CAP_H = 2 * 10.5;                        // a caption is at most 2 lines; the fit reserves that much per row
     const drawRow = (row, scale) => {
       // Photos sit side by side from the left margin, each caption right under its own photo
-      font('normal'); doc.setFontSize(8.5);
-      row.forEach(q => { q.cw = Math.max(q.w * scale, 110); q.lines = doc.splitTextToSize(`Photo ${q.label}${q.name ? ' — ' + q.name : ''}`, q.cw).slice(0, 2); });
+      doc.setFontSize(8.5);
+      row.forEach(q => { q.cw = Math.max(q.w * scale, 110); font(q.name ? 'bold' : 'normal'); q.lines = doc.splitTextToSize(`Photo ${q.label}${q.name ? ' — ' + q.name : ''}`, q.cw); if (q.lines.length > 2) { q.lines.length = 2; q.lines[1] = q.lines[1].replace(/.{0,2}$/, '…'); } });
       const capH = Math.max(...row.map(q => q.lines.length)) * 10.5, imgH = Math.max(...row.map(q => q.h)) * scale;
       ensure(imgH + 6 + capH);
       let x = M;
@@ -1768,7 +1769,7 @@ async function buildReport(progress) {
       const got = (await Promise.all(ph.map((_, j) => loadPhoto(j)))).filter(Boolean);   // one pin's few photos: fine to hold at once
       const rows = []; for (let i = 0; i < got.length; i += 2) rows.push(got.slice(i, i + 2));
       if (rows.length) {
-        const fixed = rows.reduce((a, r) => a + captions(r) + 6 + 8, 0), imgs = rows.map(r => Math.max(...r.map(q => q.h)));
+        const fixed = rows.length * (CAP_H + 6 + 8) + 2, imgs = rows.map(r => Math.max(...r.map(q => q.h)));
         const room = BOTTOM - y - fixed, need = imgs.reduce((a, b) => a + b, 0);
         let scale = 1;
         if (need > room && room > 0) { const f = room / need; if (Math.min(...got.map(q => Math.max(q.w, q.h))) * f >= MIN_PHOTO) scale = f; }
