@@ -21,7 +21,7 @@ export const test = base.extend({
     page.on('pageerror', e => errors.push(e.message));
     page.on('console', m => consoleLog.push(`[${m.type()}] ${m.text()}`.slice(0, 500)));
     await use(page);
-    if (testInfo.status !== testInfo.expectedStatus) {
+    if (testInfo.status !== testInfo.expectedStatus || errors.length) {
       const toast = await page.locator('#toast').textContent({ timeout: 1000 }).catch(() => null);
       console.log(`\n--- ${testInfo.title} [${testInfo.project.name}]\nLast toast: ${toast || '(none)'}\nConsole:\n${consoleLog.join('\n') || '(empty)'}\n---`);
     }
