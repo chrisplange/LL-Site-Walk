@@ -10,8 +10,8 @@ import { flushSaves } from './stops.js';
 import { copySurvey, stripSync } from './files.js';
 
 /* ---------------- sync ----------------
-   Works only when the app is hosted with its sync server (_worker.js). Elsewhere (GitHub Pages) it stays off and
-   the app is device-only, as before.
+   Works only when the app is hosted with its sync server (_worker.js, not in this repository; see README → Sync and sharing).
+   Elsewhere (GitHub Pages) it stays off and the app is device-only, as before.
    Each survey keeps: owner, rev (the server version this copy is based on), seq (local edit counter) and
    syncedSeq (the seq last uploaded). A survey needs uploading while seq ≠ syncedSeq, or if it has never been
    uploaded. Uploads say which server version they were based on; if another device got there first, nothing is
