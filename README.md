@@ -42,7 +42,7 @@ Wait until the label at the top right says **Ready**. From then on it works with
    - **No plan:** there's no plan window. Tap **+ New pin** (bottom of the screen) at each spot and type the location name.
 2. **Take photo** / **Add from library**, then fill in the location and notes. Everything saves as you type. Each new pin starts with a blank location; locations you've already used appear as quick-pick buttons.
    After **Take photo**, the new photo opens with a name box under it. Type a name (or leave it blank) and tap **Close**. To name or rename a photo later, tap it and use the same box (for example "Rack front"). The name shows on the thumbnail and under the photo in the report.
-   To point something out in a photo, open it and tap **↗ Arrow**, then drag from where the arrow should start to the thing it points at (or just tap for a quick arrow). **Undo arrow** removes the last one. Arrows show in the report; the original photo is never altered.
+   To point something out in a photo, open it and tap **Markup**. Drag from where an arrow should start to the thing it points at (or just tap for a quick arrow); **+ Text** adds a label, and the round button picks a colour (red, yellow, green, blue, white or black). Tap an arrow or label to move it, drag its dots to resize it, or **Delete** it; ↶ and ↷ undo and redo. Tap **Done** to finish. Arrows and labels show in the report; the original photo is never altered. On a computer: ⌘Z / Ctrl+Z undoes, Backspace deletes, and with the photo selected (Tab) **[** and **]** pick a mark, the arrow keys move it, Option/Alt+arrows turn an arrow, **+** and **−** resize, **A** adds an arrow and **T** a label.
    **Room dimensions** (optional): open **Room dimensions** under Notes for Width, Depth and Ceiling height boxes. Dimensions are in feet: type a plain number such as `24`, or feet and inches such as `24' 6"`. Filled-in dimensions show in the pin list, the report's pin summary (a Room column appears when any pin has them), the Issues list and each pin's details.
    **Pin in the wrong spot?** Open the pin and tap **Move pin** (bottom of its details), then tap the right spot on the plan. Photos, notes and everything else stay with the pin. To move it to another sheet, switch sheets with the tabs before you tap. **Cancel moving** at the bottom of the screen leaves it where it was. A pin that isn't on the plan yet (for example one added before the plan was loaded) shows **Place on plan** instead.
 3. Tick **Issue** (next to **Add from library**) on any pin that's a problem. Its pin turns red, and the report lists it under **Issues**.
@@ -133,7 +133,7 @@ Good to know:
 
 ## Moving a survey to another device
 
-1. On the device that has the survey, open it and go to **Survey settings → Export survey file**. This packs the plan sheets, pins, photos, arrows, dimensions and notes into one `.sitewalk` file.
+1. On the device that has the survey, open it and go to **Survey settings → Export survey file**. This packs the plan sheets, pins, photos, arrows and labels, dimensions and notes into one `.sitewalk` file.
 2. Tap **Share…** and AirDrop it, save it to Files, or email it. (**Save / open** saves it without the share sheet.)
 3. On the other device, open Observer, tap **Import** on the Surveys screen and pick the file.
    - If that survey isn't on the device yet, it's added.
@@ -176,7 +176,7 @@ There's no build step: the browser loads the files in `js/` as they are, as stan
 | `js/db.js`, `js/state.js` | Storage on the device (IndexedDB); the open survey and saving it |
 | `js/list.js`, `js/survey.js` | Surveys screen; opening a survey and its long-press menu |
 | `js/sheets.js`, `js/zoom.js`, `js/plan.js` | Survey screen and plan sheets; zooming (sharp zoom for PDF sheets); placing and moving pins |
-| `js/stops.js`, `js/photos.js` | The pin editor; photos, photo names and arrows |
+| `js/stops.js`, `js/photos.js` | The pin editor; photos, photo names and markup |
 | `js/settings.js`, `js/planfile.js`, `js/pdfjs.js` | Survey settings; loading a plan from a PDF or image; opening PDFs with pdf.js (loaded the first time it's needed) |
 | `js/report.js`, `js/files.js` | PDF report; sharing it, and exporting and importing `.sitewalk` files |
 | `js/drive.js`, `js/team.js` | Google Drive backup; team backup with invite codes |

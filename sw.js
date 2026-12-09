@@ -1,7 +1,7 @@
 /* Service worker: caches the whole app so it opens with no signal.
    To ship an update, change VERSION (and APP_VERSION in js/config.js); phones pick it up the next time they open the app online.
    VERSION is "<brand>-<version>". Other apps on the same web address have their own caches, so only this brand's are cleared. */
-const VERSION = 'observer-2.15.1';
+const VERSION = 'observer-2.16.0';
 const PREFIX = VERSION.slice(0, VERSION.lastIndexOf('-') + 1);
 const OLD_NAMES = ['sitewalk-'];   // the cache's name in early versions (up to 2.4.0): nothing uses those now
 const ASSETS = [
