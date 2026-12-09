@@ -112,9 +112,10 @@ async function saveImported(h, map, written, mode, copySuffix) {
     const p = JSON.parse(JSON.stringify(p0));
     if (mode === 'copy') p.id = uid();
     p.surveyId = s.id;
-    const ph = (p.photos || []), marks = p.marks, caps = p.captions;
+    const ph = (p.photos || []), marks = p.marks, labels = p.labels, caps = p.captions;
     p.photos = ph.map(m).filter(Boolean);
     if (marks) { p.marks = rekey(marks); if (!Object.keys(p.marks).length) delete p.marks; }
+    if (labels) { p.labels = rekey(labels); if (!Object.keys(p.labels).length) delete p.labels; }
     if (caps) { p.captions = rekey(caps); if (!Object.keys(p.captions).length) delete p.captions; }
     return p;
   });

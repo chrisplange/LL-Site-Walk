@@ -155,14 +155,147 @@ test('colours: new marks take the chosen colour, a selected mark can be recolour
   expect(await fills(page)).toEqual(['#E5372B', '#FFD60A', '#FFD60A']);
   await page.click('#lbMarkup');
   await expect(page.locator('#mkColour')).toHaveAttribute('aria-label', 'Colour: Blue');
-  // Red is stored as no colour at all, so older versions of the app read these marks the same way.
-  const stored = await page.evaluate(db => new Promise((res, rej) => {
-    const open = indexedDB.open(db);
-    open.onerror = () => rej(open.error);
-    open.onsuccess = () => {
-      const q = open.result.transaction('stops').objectStore('stops').getAll();
-      q.onsuccess = () => res(q.result.flatMap(st => Object.values(st.marks || {})).flat().map(m => m.c ?? null));
-    };
-  }), brandOf().db);
-  expect(stored).toEqual([null, 'yellow', 'yellow']);
+  // Red is stored as no colour at all, so older versions of the app read these marks the same way. Arrows are in
+  // p.marks (which older versions know) and labels in p.labels (which they leave alone).
+  expect(await stored(page)).toEqual({ marks: [null, 'yellow'], labels: [{ c: 'yellow', text: 'Text' }] });
+});
+
+/** What is saved for the photos of every pin: arrow colours from p.marks, labels from p.labels */
+const stored = page => page.evaluate(db => new Promise((res, rej) => {
+  const open = indexedDB.open(db);
+  open.onerror = () => rej(open.error);
+  open.onsuccess = () => {
+    const q = open.result.transaction('stops').objectStore('stops').getAll();
+    q.onsuccess = () => res({
+      marks: q.result.flatMap(st => Object.values(st.marks || {})).flat().map(m => m.c ?? null),
+      labels: q.result.flatMap(st => Object.values(st.labels || {})).flat().map(m => ({ c: m.c ?? null, text: m.text })),
+    });
+  };
+}), brandOf().db);
+/** A tap on a button that leaves the focus where it was, as on iPhone (where the keyboard stays up) */
+const tapKeepingFocus = (page, sel) => page.locator(sel).evaluate(b => b.click());
+
+test('on iPhone, undo and redo while still typing a label treat the typing as one step', async ({ page }) => {
+  await openPhoto(page);
+  await page.click('#lbMarkup');
+  await page.click('#mkText');
+  await page.keyboard.type('Crack');
+  await expect(page.locator('#mkTextIn')).toBeFocused();
+  await tapKeepingFocus(page, '#mkUndo');
+  expect((await marks(page)).map(m => m.text)).toEqual(['Text']);
+  await expect(page.locator('#mkRedo')).toBeEnabled();
+  await tapKeepingFocus(page, '#mkRedo');
+  expect((await marks(page)).map(m => m.text)).toEqual(['Crack']);
+
+  // Undo the label, start typing in a new one, then Redo: the typing wins and the old redo is gone.
+  await tapKeepingFocus(page, '#mkUndo'); await tapKeepingFocus(page, '#mkUndo');
+  expect(await marks(page)).toEqual([]);
+  await page.click('#mkText'); await page.keyboard.type('Leak');
+  await tapKeepingFocus(page, '#mkRedo');
+  expect((await marks(page)).map(m => m.text)).toEqual(['Leak']);
+  await expect(page.locator('#mkRedo')).toBeDisabled();
+
+  // Typing, then Delete with the keyboard still up: undo brings back the typed words, then the label as added.
+  await page.mouse.click(...Object.values(await at(page, 0.5, 0.5)));   // select it
+  await page.mouse.click(...Object.values(await at(page, 0.5, 0.5)));   // and type in it
+  await page.keyboard.press('End'); await page.keyboard.type(' 2');
+  await tapKeepingFocus(page, '#mkDel');
+  expect(await marks(page)).toEqual([]);
+  await tapKeepingFocus(page, '#mkUndo');
+  expect((await marks(page)).map(m => m.text)).toEqual(['Leak 2']);
+  await tapKeepingFocus(page, '#mkUndo');
+  expect((await marks(page)).map(m => m.text)).toEqual(['Leak']);
+});
+
+test('emptying a label and moving on leaves no stray marks', async ({ page }) => {
+  await openPhoto(page);
+  await page.click('#lbMarkup');
+  // Empty a new label, then tap + Text with the keyboard still up: the empty one goes, the new one is ready to type in.
+  await page.click('#mkText'); await page.fill('#mkTextIn', '');
+  await tapKeepingFocus(page, '#mkText');
+  await page.keyboard.type('Second');
+  await page.keyboard.press('Enter');
+  expect((await marks(page)).map(m => m.text)).toEqual(['Second']);
+  // Empty it, then tap the photo to finish: the label goes and no arrow appears.
+  await page.mouse.click(...Object.values(await at(page, 0.5, 0.5)));
+  await page.mouse.click(...Object.values(await at(page, 0.5, 0.5)));
+  await page.fill('#mkTextIn', '');
+  await page.locator('#lbPic').evaluate((pic, p) => {
+    const o = { bubbles: true, clientX: p.x, clientY: p.y, button: 0 };
+    pic.dispatchEvent(new MouseEvent('mousedown', o)); window.dispatchEvent(new MouseEvent('mouseup', o));
+  }, await at(page, 0.8, 0.8));
+  expect(await marks(page)).toEqual([]);
+});
+
+test('a label stays inside the photo, so the report shows all of it', async ({ page }) => {
+  await openPhoto(page);
+  await page.click('#lbMarkup');
+  await page.click('#mkText'); await page.keyboard.type('Crack along the wall'); await page.keyboard.press('Enter');
+  await drag(page, await at(page, 0.5, 0.5), await at(page, 1.3, 1.3));     // far past the bottom right corner
+  const inside = await page.evaluate(() => {
+    const st = document.getElementById('lbStage').getBoundingClientRect(), t = document.querySelector('#lbMarks text').getBoundingClientRect();
+    return t.left >= st.left - 1 && t.right <= st.right + 1 && t.top >= st.top - 1 && t.bottom <= st.bottom + 1;
+  });
+  expect(inside).toBe(true);
+});
+
+test('keyboard: pick, move, resize and delete marks; Escape cancels a drag', async ({ page }) => {
+  await openPhoto(page);
+  await page.click('#lbMarkup');
+  await page.focus('#lbPic');
+  await page.keyboard.press('a');                          // an arrow at the middle
+  expect(await marks(page)).toHaveLength(1);
+  const x2 = (await marks(page))[0].x2;
+  await page.keyboard.press('Shift+ArrowLeft');            // selected: move it 5% left
+  expect((await marks(page))[0].x2).toBeCloseTo(x2 - 50, -1);
+  await page.keyboard.press('t'); await page.keyboard.type('Gap'); await page.keyboard.press('Enter');
+  await page.focus('#lbPic');
+  await page.keyboard.press(']');                          // the first mark (the arrow)
+  await expect(page.locator('#lbMarks .sel .dot')).toHaveCount(2);
+  await page.keyboard.press(']');                          // the label
+  await expect(page.locator('#lbMarks .sel .dot')).toHaveCount(1);
+  const size = (await marks(page))[1].size;
+  await page.keyboard.press('+');
+  expect((await marks(page))[1].size).toBeGreaterThan(size);
+  await page.keyboard.press('Delete');
+  expect((await marks(page)).map(m => m.text ?? 'arrow')).toEqual(['arrow']);
+
+  // Escape in the middle of drawing: nothing is drawn, and nothing goes on the undo list.
+  const p0 = await at(page, 0.1, 0.9), p1 = await at(page, 0.4, 0.4);
+  await page.mouse.move(p0.x, p0.y); await page.mouse.down(); await page.mouse.move(p1.x, p1.y, { steps: 5 });
+  expect(await marks(page)).toHaveLength(2);
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  expect(await marks(page)).toHaveLength(1);
+  await expect(page.locator('#lb')).toHaveClass(/marking/);
+});
+
+test('touch: draw with a finger; a second finger stops the drag and puts it back', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'touch is sent through Chrome’s DevTools protocol');
+  await openPhoto(page);
+  await page.click('#lbMarkup');
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map((p, id) => ({ x: p.x, y: p.y, id })) });
+  const a = await at(page, 0.2, 0.8), b = await at(page, 0.6, 0.4);
+  await touch('touchStart', [a]);
+  for (let i = 1; i <= 6; i++) await touch('touchMove', [{ x: a.x + (b.x - a.x) * i / 6, y: a.y + (b.y - a.y) * i / 6 }]);
+  await touch('touchEnd', []);
+  expect(await marks(page)).toHaveLength(1);
+  // Start moving it, then a second finger lands on the photo (a pinch): the arrow goes back to where it was.
+  const before = await marks(page), mid = await at(page, 0.4, 0.6), moved = { x: mid.x + 40, y: mid.y };
+  await touch('touchStart', [mid]); await touch('touchEnd', []);              // select it
+  await touch('touchStart', [mid]); await touch('touchMove', [moved]);
+  await touch('touchStart', [moved, { x: mid.x + 120, y: mid.y }]);
+  await touch('touchEnd', []);
+  expect(await marks(page)).toEqual(before);
+  // The same with the second finger on the header, outside the photo, lifting the photo finger first.
+  const cap = await page.locator('#mkDone').boundingBox(), off = { x: cap.x - 60, y: cap.y + cap.height / 2 };
+  await touch('touchStart', [mid]); await touch('touchMove', [moved]);
+  await touch('touchStart', [moved, off]);
+  await touch('touchMove', [off]);                                            // photo finger lifts
+  await touch('touchEnd', []);
+  expect(await marks(page)).toEqual(before);
+  await expect(page.locator('#mkUndo')).toBeEnabled();
+  await page.click('#mkUndo');
+  expect(await marks(page)).toEqual([]);                                      // only the drawing was an undo step
 });

@@ -423,7 +423,7 @@ body.editing{overflow:hidden}
 .lightbox .colours{position:absolute;bottom:calc(100% + 8px);left:0;display:flex;gap:2px;padding:4px;background:#2a2a2a;border:1px solid #3a3a3a;border-radius:24px;box-shadow:0 8px 24px rgba(0,0,0,.5);z-index:2}
 .lightbox .colours[hidden]{display:none}
 .lightbox .colours button{width:44px;height:44px;border:0;border-radius:50%;background:transparent;display:grid;place-items:center;padding:0;cursor:pointer}
-.lightbox .colours button[aria-checked="true"]{background:rgba(255,255,255,.16)}
+.lightbox .colours button[aria-pressed="true"]{background:rgba(255,255,255,.16)}
 .lightbox .colours button:focus-visible{outline:2px solid #f2792b;outline-offset:-2px}
 .lightbox .bar .row{gap:6px}
 .lightbox .bar .btn{background:#3b3b3b;color:rgba(236,236,236,.92);min-height:44px;padding:0 12px;font-size:15px}
@@ -436,6 +436,8 @@ body.editing{overflow:hidden}
 .lightbox .stage img{display:block;width:100%;height:100%;max-width:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .lightbox .stage svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
 .lightbox.marking .pic{cursor:crosshair}
+.lightbox .pic:focus{outline:none}
+.lightbox.marking .pic:focus-visible{outline:2px solid #f2792b;outline-offset:-2px}
 .lightbox .bar .btn:disabled{opacity:.35}
 .photos button{position:relative}
 .lightbox .lbname{width:100%;margin:0;border:1px solid #3a3a3a;border-radius:var(--r-ctl);background:#1c1c1c;color:rgba(236,236,236,.92);padding:11px 12px;font-size:17px;transition:border-color var(--t) var(--ease),box-shadow var(--t) var(--ease)}
@@ -749,10 +751,10 @@ body.editing{overflow:hidden}
     <span class="row m"><button class="btn ic" id="mkUndo" aria-label="Undo" title="Undo" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></button><button class="btn ic" id="mkRedo" aria-label="Redo" title="Redo" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 14 5-5-5-5M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg></button></span>
     <span class="row m"><button class="btn primary" id="mkDone">Done</button></span>
   </div>
-  <div class="pic" id="lbPic"><div class="stage" id="lbStage"><img id="lbImg" alt="" draggable="false"><svg id="lbMarks" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="none"></svg></div></div>
+  <div class="pic" id="lbPic" tabindex="0" aria-label="Photo"><div class="stage" id="lbStage"><img id="lbImg" alt="" draggable="false"><svg id="lbMarks" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="none"></svg></div></div>
   <div class="lbfoot">
     <input class="lbname v" id="lbName" maxlength="80" placeholder="Photo name (optional)" autocomplete="off" enterkeyhint="done">
-    <div class="mktools m"><button class="btn" id="mkText">+ Text</button><span class="mkcol"><button class="btn swatch" id="mkColour" aria-label="Colour: Red" aria-haspopup="true" aria-expanded="false" aria-controls="mkColours"></button><span class="colours" id="mkColours" role="radiogroup" aria-label="Colour" hidden></span></span><input class="lbname" id="mkTextIn" maxlength="60" placeholder="Type the label" autocomplete="off" enterkeyhint="done" aria-label="Label text" hidden><button class="btn danger" id="mkDel" disabled>Delete</button></div>
+    <div class="mktools m"><button class="btn" id="mkText">+ Text</button><span class="mkcol"><button class="btn swatch" id="mkColour" aria-label="Colour: Red" aria-expanded="false" aria-controls="mkColours"></button><span class="colours" id="mkColours" role="group" aria-label="Colour" hidden></span></span><input class="lbname" id="mkTextIn" maxlength="60" placeholder="Type the label" autocomplete="off" enterkeyhint="done" aria-label="Label text" hidden><button class="btn danger" id="mkDel" disabled>Delete</button></div>
   </div>
   <div class="hintz" id="lbHint">Pinch or double-tap to zoom</div>
 </div>
