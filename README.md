@@ -46,7 +46,7 @@ Wait until the label at the top right says **Ready**. From then on it works with
 3. Tick **Issue** (next to **Add from library**) on any pin that's a problem. Its pin turns red, and the report lists it under **Issues**.
    On an iPad (or any large screen) held in landscape, the plan and **+ Drop pin** sit on the left and the list of pins on the right.
 4. GPS is off by default. Turn on **Record GPS with each new pin** in Survey settings to save a location fix with each new pin (works offline too).
-5. **Build report** makes the PDF report. Each pin that has photos starts on a new page. Every placed pin includes a close-up of the plan around its pin (adjust `SNIP_FRACTION` in `js/report.js` to show more or less of the sheet). Then tap **Share…** to send it to Mail, Teams, Files or AirDrop. If you're offline, save it to Files and send it later.
+5. **Share report** makes the PDF report. Each pin that has photos starts on a new page. Every placed pin includes a close-up of the plan around its pin (adjust `SNIP_FRACTION` in `js/report.js` to show more or less of the sheet). Then tap **Share…** to send it to Mail, Teams, Files or AirDrop. If you're offline, save it to Files and send it later.
 6. Once the report is shared, delete the survey (Survey settings → Delete survey) to free up space.
 
 ## Sync and sharing (Cloudflare hosting with sync turned on)

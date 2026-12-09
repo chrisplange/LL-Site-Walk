@@ -175,9 +175,9 @@ async function importMany(list) {
 function start() {
   $('reportBtn').onclick = async () => {
     flushSaves();
-    const btn = $('reportBtn'); btn.disabled = true; const label = 'Build report';
+    const btn = $('reportBtn'), lbl = $('reportLbl'); btn.disabled = true; const label = 'Share report';
     try {
-      const blob = await whileBusy(() => buildReport(t => (btn.textContent = t)));
+      const blob = await whileBusy(() => buildReport(t => (lbl.textContent = t)));
       const date = new Date().toISOString().slice(0, 10);
       const base = (S.cur.name || 'survey').replace(/[^\p{L}\p{N}\- ]+/gu, '').trim().replace(/\s+/g, '-') || 'survey';
       readyFile = new File([blob], `${base}-survey-${date}.pdf`, { type: 'application/pdf' });
@@ -188,7 +188,7 @@ function start() {
       $('readyShare').hidden = !(navigator.canShare && navigator.canShare({ files: [readyFile] }));
       appear($('ready'));
     } catch (e) { toast('Could not build the report: ' + (e.message || e), 5000); }
-    finally { btn.textContent = label; btn.disabled = !S.stops.length; }
+    finally { lbl.textContent = label; btn.disabled = !S.stops.length; }
   };
   $('readyShare').onclick = async () => {
     const files = readyList(); if (!files.length) return;
