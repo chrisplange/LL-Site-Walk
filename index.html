@@ -561,7 +561,7 @@ body.editing{overflow:hidden}
     <div class="row listhead">
       <div class="lh-title">
         <h1 class="pg">Surveys</h1>
-        <p class="sub" id="listSub">Saved on this device. Works without a signal.</p>
+        <p class="sub" id="listSub" hidden></p>
       </div>
       <button class="btn" id="importBtn">Import</button>
       <button class="btn primary" id="newBtn">+ New survey</button>
@@ -569,7 +569,7 @@ body.editing{overflow:hidden}
     <p class="syncline" id="syncLine" hidden><span id="syncText"></span> <button type="button" id="syncNowBtn">Sync now</button></p>
     <form class="form" id="newForm" hidden autocomplete="off">
       <label class="fl">Site / project name
-        <input class="field" id="nsName" maxlength="90" placeholder="e.g. Zoo — Savanna exhibit" required>
+        <input class="field" id="nsName" maxlength="90" placeholder="Survey name" required>
       </label>
       <label class="fl">Surveyor
         <input class="field" id="nsSurveyor" maxlength="60" placeholder="Your name">
