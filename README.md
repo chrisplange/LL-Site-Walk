@@ -27,6 +27,8 @@ Any web server that serves static files over HTTPS works. Copy the folder conten
 **iPhone:** Open the address in **Safari**, tap **Share**, then **Add to Home Screen**. Always open the app from that icon.
 **Android:** Open the address in **Chrome** and tap **Install app**, or use the ⋮ menu → **Add to Home screen**.
 
+**Which phones:** iPhones need **iOS 16.4 or later** (iPhone 8, iPhone X, iPhone SE 2nd generation and newer, once updated). Check under Settings → General → About → iOS Version. On older iOS the app still opens, but PDF plans won't load: the PDF reader (pdf.js) needs iOS 16.4. Image plans and surveys without a plan still work. On Android, keep Chrome up to date.
+
 Wait until the label at the top right says **Ready**. From then on it works with no signal.
 
 ## 3. On site
