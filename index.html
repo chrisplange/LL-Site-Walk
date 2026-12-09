@@ -167,7 +167,7 @@ button{cursor:pointer;-webkit-tap-highlight-color:transparent}
 .badge.wait{border-style:dashed;border-color:var(--sep);background:transparent}
 .shareBox{display:flex;flex-direction:column;gap:8px;padding-bottom:14px;border-bottom:1px solid var(--sep-soft)}
 .ownerOnly{display:flex;flex-direction:column;gap:12px}
-body.ro #actionBar,body.ro #addSheetBtn,body.ro #sCam,body.ro #sLib,body.ro #sMove,body.ro #sDel,body.ro #lbArrow,body.ro #lbUndo,body.ro #lbDel,body.ro .ownerOnly,body.ro #shareBox{display:none!important}
+body.ro #actionBar,body.ro #addSheetBtn,body.ro #sCam,body.ro #sLib,body.ro #sMove,body.ro #sDel,body.ro #lbMarkup,body.ro #lbDel,body.ro .ownerOnly,body.ro #shareBox{display:none!important}
 body.ro{padding-bottom:calc(24px + env(safe-area-inset-bottom,0px))}
 
 /* ---------- type ---------- */
@@ -398,7 +398,24 @@ body.editing{overflow:hidden}
 /* Photo viewer: always dark (Hoplite Dark tokens) so photos read true */
 .lightbox{position:fixed;inset:0;z-index:40;background:#111;color:rgba(236,236,236,.9);display:flex;flex-direction:column;color-scheme:dark;
   padding:calc(12px + env(safe-area-inset-top,0px)) max(12px,env(safe-area-inset-right,0px)) calc(12px + env(safe-area-inset-bottom,0px)) max(12px,env(safe-area-inset-left,0px))}
-.lightbox .bar{display:flex;gap:8px;justify-content:space-between;align-items:center;color:rgba(236,236,236,.9);flex-wrap:wrap;font-size:15px;font-weight:500}
+.lightbox .bar{display:flex;gap:8px;justify-content:space-between;align-items:center;color:rgba(236,236,236,.9);flex-wrap:nowrap;min-height:44px;font-size:15px;font-weight:500}
+.lightbox #lbCap{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lightbox .row{flex-wrap:nowrap}
+.lightbox .m{display:none!important}
+.lightbox.marking .m{display:flex!important}
+.lightbox.marking .v{display:none!important}
+.lightbox .bar .btn.ic{width:44px;padding:0;display:grid;place-items:center}
+.lightbox .bar .btn.ic svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.lightbox .bar .btn.primary,.lightbox .mktools .btn.primary{background:#0a84ff;color:#fff;font-weight:600}
+.lightbox .lbfoot{margin-top:10px;height:46px}
+.lightbox .lbfoot>*{height:100%}
+.lightbox .mktools{gap:8px;align-items:stretch}
+.lightbox .mktools .btn{background:#3b3b3b;color:rgba(236,236,236,.92);min-height:0;padding:0 14px;font-size:15px;flex:none}
+.lightbox .mktools .btn.danger{color:#ef5350;background:transparent;box-shadow:inset 0 0 0 1px rgba(239,83,80,.5)}
+.lightbox .mktools .btn:disabled{opacity:.35}
+.lightbox .mktools #mkDel{margin-left:auto}
+.lightbox .mktools .lbname{flex:1;min-width:0;margin:0}
+.lightbox .mktools .lbname[hidden]{display:none}
 .lightbox .bar .row{gap:6px}
 .lightbox .bar .btn{background:#3b3b3b;color:rgba(236,236,236,.92);min-height:44px;padding:0 12px;font-size:15px}
 @media (hover:hover){.lightbox .bar .btn:hover{background:#474747}}
@@ -409,18 +426,17 @@ body.editing{overflow:hidden}
 .lightbox .stage{position:relative;transform-origin:center center;will-change:transform}
 .lightbox .stage img{display:block;width:100%;height:100%;max-width:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .lightbox .stage svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
-.lightbox.drawing .pic{cursor:crosshair}
+.lightbox.marking .pic{cursor:crosshair}
 .lightbox .bar .btn:disabled{opacity:.35}
-.lightbox .bar .btn.armed{background:#e5372b;color:#fff}
-.lightbox .hintz.live{color:#fff;font-weight:600}
 .photos button{position:relative}
-.lightbox .lbname{width:100%;margin-top:10px;border:1px solid #3a3a3a;border-radius:var(--r-ctl);background:#1c1c1c;color:rgba(236,236,236,.92);padding:11px 12px;font-size:17px;transition:border-color var(--t) var(--ease),box-shadow var(--t) var(--ease)}
+.lightbox .lbname{width:100%;margin:0;border:1px solid #3a3a3a;border-radius:var(--r-ctl);background:#1c1c1c;color:rgba(236,236,236,.92);padding:11px 12px;font-size:17px;transition:border-color var(--t) var(--ease),box-shadow var(--t) var(--ease)}
 .lightbox .lbname:focus{border-color:#f2792b;outline:none;box-shadow:0 0 0 3px rgba(242,121,43,.24)}
 .lightbox .lbname.prompt{border-color:#f2792b;box-shadow:0 0 0 3px rgba(242,121,43,.3)}
 .lightbox .lbname::placeholder{color:rgba(200,200,200,.5)}
 .photos .cap{position:absolute;left:0;right:0;bottom:0;padding:14px 6px 5px;background:linear-gradient(transparent,rgba(0,0,0,.72));color:#fff;font-size:11px;font-weight:500;line-height:1.2;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .photos .mk{position:absolute;right:4px;top:4px;min-width:20px;height:20px;padding:0 5px;border-radius:10px;background:#e5372b;color:#fff;font-size:12px;font-weight:700;display:grid;place-items:center;box-shadow:0 1px 3px rgba(0,0,0,.4);font-variant-numeric:tabular-nums}
-.lightbox .hintz{color:rgba(200,200,200,.6);font-size:12px;text-align:center;margin-top:6px}
+.lightbox .hintz{color:rgba(200,200,200,.6);font-size:12px;text-align:center;margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lightbox.marking .hintz{color:rgba(236,236,236,.85)}
 
 .modal{position:fixed;inset:0;z-index:45;background:var(--scrim);display:grid;place-items:end center;-webkit-backdrop-filter:blur(2px);backdrop-filter:blur(2px);
   padding-left:max(12px,env(safe-area-inset-left,0px));padding-right:max(12px,env(safe-area-inset-right,0px));padding-bottom:calc(12px + env(safe-area-inset-bottom,0px))}
@@ -719,11 +735,16 @@ body.editing{overflow:hidden}
 <div class="cardscrim" id="cardScrim" hidden></div>
 <div class="lightbox" id="lb" hidden>
   <div class="bar">
-    <span id="lbCap"></span>
-    <span class="row"><button class="btn" id="lbArrow">↗ Arrow</button><button class="btn" id="lbUndo" disabled>Undo arrow</button><button class="btn danger" id="lbDel">Remove</button><button class="btn" id="lbClose">Close</button></span>
+    <span id="lbCap" class="v"></span>
+    <span class="row v"><button class="btn" id="lbMarkup">Markup</button><button class="btn danger" id="lbDel">Remove</button><button class="btn" id="lbClose">Close</button></span>
+    <span class="row m"><button class="btn ic" id="mkUndo" aria-label="Undo" title="Undo" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></button><button class="btn ic" id="mkRedo" aria-label="Redo" title="Redo" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 14 5-5-5-5M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg></button></span>
+    <span class="row m"><button class="btn primary" id="mkDone">Done</button></span>
   </div>
   <div class="pic" id="lbPic"><div class="stage" id="lbStage"><img id="lbImg" alt="" draggable="false"><svg id="lbMarks" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="none"></svg></div></div>
-  <input class="lbname" id="lbName" maxlength="80" placeholder="Photo name (optional)" autocomplete="off" enterkeyhint="done">
+  <div class="lbfoot">
+    <input class="lbname v" id="lbName" maxlength="80" placeholder="Photo name (optional)" autocomplete="off" enterkeyhint="done">
+    <div class="mktools m"><button class="btn" id="mkText">+ Text</button><input class="lbname" id="mkTextIn" maxlength="60" placeholder="Type the label" autocomplete="off" enterkeyhint="done" aria-label="Label text" hidden><button class="btn danger" id="mkDel" disabled>Delete</button></div>
+  </div>
   <div class="hintz" id="lbHint">Pinch or double-tap to zoom</div>
 </div>
 

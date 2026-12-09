@@ -1,4 +1,4 @@
-/* Photos on a pin: adding, the photo viewer, photo names and arrow annotations. */
+/* Photos on a pin: adding, the photo viewer, photo names and markup (arrows and text). */
 import { $, appear, shrink, storageMsg, toast, twoTap, vanish } from './util.js';
 import { blobURL, dropURL, idb, putBlob } from './db.js';
 import { S, sel, whileBusy } from './state.js';
@@ -40,11 +40,13 @@ async function addPhotos(files) {
 let lbIdx = 0;
 function openLightbox(i) {
   const p = sel(); if (!p) return; lbIdx = i;
-  lbZoomReset(); setArrowMode(false); ARW.draft = null;
+  lbZoomReset(); setMarkup(false);
+  MK.list = clone(photoMarks(p, p.photos[i])); MK.undo = []; MK.redo = []; MK.sel = -1;
   $('lbMarks').innerHTML = '';
   appear($('lb'));
   blobURL(p.photos[i]).then(u => { const im = $('lbImg'); if (im.getAttribute('src') !== u) im.src = u; else lbFit(); });
-  $('lbCap').textContent = `Pin ${p.n} · photo ${i + 1} of ${p.photos.length}`;
+  $('lbCap').textContent = `Pin ${p.n} · ${i + 1} of ${p.photos.length}`;
+  renderMarks();
   $('lbName').value = photoName(p, p.photos[i]);
 }
 /* ---- Photo names: stored per photo id on the stop ---- */
@@ -59,11 +61,19 @@ function lbFit() {
   renderMarks();
 }
 
-/* ---- Arrow annotations: stored per photo as {x1,y1 (tail), x2,y2 (tip)} in 0..1 image coords; the photo itself is untouched ---- */
-const ARW = { on: false, draft: null };
+/* ---- Markup: arrows and text on a photo, like iOS Markup. The photo itself is untouched.
+   Stored per photo id on the stop (p.marks[id]) in 0..1 image coordinates:
+     arrow {x1,y1 (tail), x2,y2 (tip)}   text {t:'text', x,y (centre), s (letter height, as a share of the photo's width), text}
+   In markup mode: drag on the photo to draw an arrow (a tap with nothing selected drops a quick one); tap a mark to select it;
+   drag it to move it; drag its dots to resize it; + Text adds a label. Every change can be undone and redone. ---- */
+const MK = { on: false, list: [], sel: -1, drag: null, undo: [], redo: [], typing: false };
 const ARROW_RED = '#E5372B';
+const TEXT_MIN = 0.02, TEXT_MAX = 0.25, TEXT_DEFAULT = 0.06;
+const isText = m => m && m.t === 'text';
 function photoMarks(p, id) { return (p && p.marks && p.marks[id]) || []; }
-function curMarks() { const p = sel(); return p ? photoMarks(p, p.photos[lbIdx]) : []; }
+const clone = list => JSON.parse(JSON.stringify(list));
+const r4 = n => Math.round(n * 10000) / 10000;
+const clamp01 = n => Math.max(0, Math.min(1, n));
 function arrowGeom(a, W, H, unit) {
   const x1 = a.x1 * W, y1 = a.y1 * H, x2 = a.x2 * W, y2 = a.y2 * H;
   const dx = x2 - x1, dy = y2 - y1, len = Math.hypot(dx, dy) || 1, ux = dx / len, uy = dy / len;
@@ -71,70 +81,214 @@ function arrowGeom(a, W, H, unit) {
   const bx = x2 - ux * L, by = y2 - uy * L, px = -uy, py = ux;
   return { x1, y1, sx: x2 - ux * L * 0.6, sy: y2 - uy * L * 0.6, tip: [x2, y2], b1: [bx + px * hw, by + py * hw], b2: [bx - px * hw, by - py * hw] };
 }
-function arrowSVG(a, W, H) {
-  const g = arrowGeom(a, W, H, 1), pts = [g.tip, g.b1, g.b2].map(p => p.map(n => n.toFixed(1)).join(',')).join(' ');
-  return `<g><line x1="${g.x1}" y1="${g.y1}" x2="${g.sx}" y2="${g.sy}" stroke="#fff" stroke-width="18" stroke-linecap="round"/>
+const escXml = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const TEXT_FONT = 'Inter, -apple-system, system-ui, sans-serif';
+function markSVG(m, i, W, H) {
+  if (isText(m)) {
+    const f = m.s * W;
+    return `<g data-i="${i}"><text x="${(m.x * W).toFixed(1)}" y="${(m.y * H).toFixed(1)}" font-size="${f.toFixed(1)}" font-family="${TEXT_FONT}" font-weight="700"
+      text-anchor="middle" dominant-baseline="central" fill="${ARROW_RED}" stroke="#fff" stroke-width="${(f * 0.22).toFixed(1)}" stroke-linejoin="round" paint-order="stroke">${escXml(m.text)}</text></g>`;
+  }
+  const g = arrowGeom(m, W, H, 1), pts = [g.tip, g.b1, g.b2].map(p => p.map(n => n.toFixed(1)).join(',')).join(' ');
+  return `<g data-i="${i}"><line x1="${g.x1}" y1="${g.y1}" x2="${g.sx}" y2="${g.sy}" stroke="#fff" stroke-width="18" stroke-linecap="round"/>
     <polygon points="${pts}" fill="#fff" stroke="#fff" stroke-width="9" stroke-linejoin="round"/>
     <line x1="${g.x1}" y1="${g.y1}" x2="${g.sx}" y2="${g.sy}" stroke="${ARROW_RED}" stroke-width="10" stroke-linecap="round"/>
     <polygon points="${pts}" fill="${ARROW_RED}"/></g>`;
 }
-function drawArrowsCanvas(ctx, W, H, marks) {
-  const unit = W / 1000, HH = H;
-  for (const a of marks) {
-    const g = arrowGeom(a, W, HH, unit);
-    const tri = () => { ctx.beginPath(); ctx.moveTo(...g.tip); ctx.lineTo(...g.b1); ctx.lineTo(...g.b2); ctx.closePath(); };
+/* For the report: draws the marks onto the photo, W×H pixels */
+function drawMarksCanvas(ctx, W, H, marks) {
+  const unit = W / 1000;
+  for (const m of marks) {
     ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-    ctx.strokeStyle = '#fff'; ctx.lineWidth = 18 * unit; ctx.beginPath(); ctx.moveTo(g.x1, g.y1); ctx.lineTo(g.sx, g.sy); ctx.stroke();
-    tri(); ctx.fillStyle = '#fff'; ctx.lineWidth = 9 * unit; ctx.fill(); ctx.stroke();
-    ctx.strokeStyle = ARROW_RED; ctx.lineWidth = 10 * unit; ctx.beginPath(); ctx.moveTo(g.x1, g.y1); ctx.lineTo(g.sx, g.sy); ctx.stroke();
-    tri(); ctx.fillStyle = ARROW_RED; ctx.fill(); ctx.restore();
+    if (isText(m)) {
+      const f = m.s * W;
+      ctx.font = `700 ${f}px ${TEXT_FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = f * 0.22; ctx.strokeText(m.text, m.x * W, m.y * H);
+      ctx.fillStyle = ARROW_RED; ctx.fillText(m.text, m.x * W, m.y * H);
+    } else {
+      const g = arrowGeom(m, W, H, unit);
+      const tri = () => { ctx.beginPath(); ctx.moveTo(...g.tip); ctx.lineTo(...g.b1); ctx.lineTo(...g.b2); ctx.closePath(); };
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 18 * unit; ctx.beginPath(); ctx.moveTo(g.x1, g.y1); ctx.lineTo(g.sx, g.sy); ctx.stroke();
+      tri(); ctx.fillStyle = '#fff'; ctx.lineWidth = 9 * unit; ctx.fill(); ctx.stroke();
+      ctx.strokeStyle = ARROW_RED; ctx.lineWidth = 10 * unit; ctx.beginPath(); ctx.moveTo(g.x1, g.y1); ctx.lineTo(g.sx, g.sy); ctx.stroke();
+      tri(); ctx.fillStyle = ARROW_RED; ctx.fill();
+    }
+    ctx.restore();
   }
 }
+/* Photo size in the 1000-wide drawing space */
+function vb() { const im = $('lbImg'); return { W: 1000, H: Math.round(1000 * im.naturalHeight / im.naturalWidth) }; }
+/* Drawing units per screen pixel (so the dots stay finger-sized at any zoom) */
+function perPx() { return 1000 / ($('lbStage').getBoundingClientRect().width || 1000); }
+function textBox(i) { const t = $('lbMarks').querySelector(`[data-i="${i}"] text`); return t ? t.getBBox() : null; }
 function renderMarks() {
   const svg = $('lbMarks'), im = $('lbImg');
-  $('lbUndo').disabled = !curMarks().length;
+  renderTools();
   if (!im.naturalWidth) { svg.innerHTML = ''; return; }
-  const W = 1000, H = Math.round(1000 * im.naturalHeight / im.naturalWidth);
+  const { W, H } = vb();
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
-  const list = [...curMarks()]; if (ARW.draft) list.push(ARW.draft);
-  // keep the arrow stroke a constant on-screen size: viewBox is 1000 wide, stage is its fitted width
-  svg.innerHTML = list.map(a => arrowSVG(a, W, H)).join('');
+  svg.innerHTML = MK.list.map((m, i) => markSVG(m, i, W, H)).join('');
+  const m = MK.on && MK.list[MK.sel]; if (!m) return;
+  const k = perPx(), dot = (x, y, h) => `<circle class="dot" data-h="${h}" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${(9 * k).toFixed(1)}" fill="#fff" stroke="#0a84ff" stroke-width="${(3 * k).toFixed(1)}"/>`;
+  let sel = '';
+  if (isText(m)) {
+    const b = textBox(MK.sel); if (!b) return;
+    const pad = 6 * k;
+    sel = `<rect x="${(b.x - pad).toFixed(1)}" y="${(b.y - pad).toFixed(1)}" width="${(b.width + 2 * pad).toFixed(1)}" height="${(b.height + 2 * pad).toFixed(1)}" fill="none" stroke="#0a84ff" stroke-width="${(2 * k).toFixed(1)}" stroke-dasharray="${(6 * k).toFixed(1)} ${(4 * k).toFixed(1)}"/>`
+      + dot(b.x + b.width + pad, b.y + b.height + pad, 'size');
+  } else sel = dot(m.x1 * W, m.y1 * H, 'tail') + dot(m.x2 * W, m.y2 * H, 'tip');
+  svg.insertAdjacentHTML('beforeend', `<g class="sel">${sel}</g>`);
 }
-function setArrowMode(on) {
-  ARW.on = on; ARW.draft = null;
-  $('lbArrow').classList.toggle('armed', on);
-  $('lbArrow').textContent = on ? 'Done adding arrows' : '↗ Arrow';
-  $('lb').classList.toggle('drawing', on);
+function renderTools() {
+  const m = MK.list[MK.sel];
+  $('mkUndo').disabled = !MK.undo.length; $('mkRedo').disabled = !MK.redo.length;
+  $('mkDel').disabled = !m;
+  const ti = $('mkTextIn'), showText = MK.on && isText(m);
+  ti.hidden = !showText;
+  if (showText && document.activeElement !== ti) ti.value = m.text;
   const h = $('lbHint');
-  h.textContent = on ? 'Drag from where the arrow starts to the thing it points at. Tap to drop a quick arrow.' : 'Pinch to zoom · double-tap to zoom in or out';
-  h.classList.toggle('live', on);
+  h.textContent = !MK.on ? 'Pinch or double-tap to zoom'
+    : !m ? (MK.list.length ? 'Drag to draw an arrow · tap a mark to change it' : 'Drag from the start of the arrow to what it points at')
+    : isText(m) ? 'Drag to move · drag the dot to resize' : 'Drag to move · drag a dot to resize or turn';
 }
-function lbNorm(x, y) {
-  const r = $('lbStage').getBoundingClientRect();
-  return { u: Math.max(0, Math.min(1, (x - r.left) / r.width)), v: Math.max(0, Math.min(1, (y - r.top) / r.height)) };
-}
-function drawStart(x, y) { const n = lbNorm(x, y); ARW.draft = { x1: n.u, y1: n.v, x2: n.u, y2: n.v }; renderMarks(); }
-function drawMove(x, y) { if (!ARW.draft) return; const n = lbNorm(x, y); ARW.draft.x2 = n.u; ARW.draft.y2 = n.v; renderMarks(); }
-async function drawEnd() {
-  const a = ARW.draft; ARW.draft = null; if (!a) return;
-  const im = $('lbImg'), ar = im.naturalHeight / im.naturalWidth || 1;
-  if (Math.hypot(a.x2 - a.x1, (a.y2 - a.y1) * ar) < 0.03) { // a tap: quick arrow pointing at the tap from lower-left
-    const tx = a.x1, ty = a.y1, off = 0.15;
-    a.x2 = tx; a.y2 = ty;
-    a.x1 = tx - off >= 0 ? tx - off : tx + off;
-    a.y1 = ty + off / ar <= 1 ? ty + off / ar : ty - off / ar;
-  }
-  const r4 = n => Math.round(n * 10000) / 10000;
+/* Save the marks for the current photo (after a change, with the list as it was before for undo) */
+async function commit(before) {
+  if (before !== undefined) { MK.undo.push(before); if (MK.undo.length > 100) MK.undo.shift(); MK.redo = []; }
   const p = sel(); if (!p) return;
   const id = p.photos[lbIdx];
+  const clean = MK.list.filter(m => !isText(m) || m.text.trim());
   p.marks = p.marks || {};
-  p.marks[id] = [...photoMarks(p, id), { x1: r4(a.x1), y1: r4(a.y1), x2: r4(a.x2), y2: r4(a.y2) }];
-  await saveStopQ(p); renderMarks(); renderSheet(false);
+  if (clean.length) p.marks[id] = clone(clean); else delete p.marks[id];
+  if (!Object.keys(p.marks).length) delete p.marks;
+  renderMarks();
+  await saveStopQ(p); renderSheet(false);
+}
+function setMarkup(on) {
+  if (!on && MK.on) { $('mkTextIn').blur(); dropEmptyText(); }
+  MK.on = on; MK.sel = -1; MK.drag = null; MK.typing = false;
+  $('lb').classList.toggle('marking', on);
+  renderMarks();
+}
+/* A text label left empty disappears when it is let go */
+function dropEmptyText() {
+  const m = MK.list[MK.sel];
+  if (isText(m) && !m.text.trim()) { MK.list.splice(MK.sel, 1); MK.sel = -1; commit(); }
+}
+function select(i) { if (i !== MK.sel) { $('mkTextIn').blur(); dropEmptyText(); MK.sel = i; MK.typing = false; } renderMarks(); }
+function lbNorm(x, y) {
+  const r = $('lbStage').getBoundingClientRect();
+  return { u: clamp01((x - r.left) / r.width), v: clamp01((y - r.top) / r.height) };
+}
+/* What is under the finger: a dot of the selected mark, then the marks from the top down */
+function hitTest(x, y) {
+  const r = $('lbStage').getBoundingClientRect(), sx = u => r.left + u * r.width, sy = v => r.top + v * r.height;
+  const near = 24;
+  const dots = [...$('lbMarks').querySelectorAll('.sel .dot')];
+  for (const d of dots) { const b = d.getBoundingClientRect(); if (Math.hypot(x - (b.left + b.width / 2), y - (b.top + b.height / 2)) <= near) return { i: MK.sel, h: d.dataset.h }; }
+  for (let i = MK.list.length - 1; i >= 0; i--) {
+    const m = MK.list[i];
+    if (isText(m)) {
+      const t = $('lbMarks').querySelector(`[data-i="${i}"] text`); if (!t) continue;
+      const b = t.getBoundingClientRect();
+      if (x >= b.left - 10 && x <= b.right + 10 && y >= b.top - 10 && y <= b.bottom + 10) return { i, h: 'move' };
+    } else {
+      const ax = sx(m.x1), ay = sy(m.y1), bx = sx(m.x2), by = sy(m.y2), dx = bx - ax, dy = by - ay;
+      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
+      if (Math.hypot(x - (ax + t * dx), y - (ay + t * dy)) <= 18) return { i, h: 'move' };
+    }
+  }
+  return null;
+}
+function mkDown(x, y) {
+  if (document.activeElement === $('mkTextIn')) $('mkTextIn').blur(); // done typing (a touch on the photo doesn't take the focus away by itself)
+  const hit = hitTest(x, y), n = lbNorm(x, y), before = clone(MK.list);
+  if (hit) {
+    const wasSel = hit.i === MK.sel;
+    select(hit.i);
+    MK.drag = { kind: hit.h, i: hit.i, n0: n, orig: clone(MK.list[hit.i]), before, moved: false, wasSel, x0: x, y0: y };
+  } else {
+    const hadSel = MK.sel >= 0;
+    select(-1);
+    MK.drag = { kind: 'new', n0: n, before, moved: false, hadSel, x0: x, y0: y };
+  }
+}
+function mkMove(x, y) {
+  const d = MK.drag; if (!d) return;
+  if (!d.moved && Math.hypot(x - d.x0, y - d.y0) < 6) return;
+  d.moved = true;
+  const n = lbNorm(x, y), du = n.u - d.n0.u, dv = n.v - d.n0.v, o = d.orig;
+  if (d.kind === 'new') {
+    if (d.i === undefined) { MK.list.push({ x1: d.n0.u, y1: d.n0.v, x2: n.u, y2: n.v }); d.i = MK.list.length - 1; }
+    Object.assign(MK.list[d.i], { x2: n.u, y2: n.v });
+  } else if (d.kind === 'move') {
+    if (isText(o)) Object.assign(MK.list[d.i], { x: clamp01(o.x + du), y: clamp01(o.y + dv) });
+    else {
+      const cu = Math.max(-Math.min(o.x1, o.x2), Math.min(1 - Math.max(o.x1, o.x2), du)), cv = Math.max(-Math.min(o.y1, o.y2), Math.min(1 - Math.max(o.y1, o.y2), dv));
+      Object.assign(MK.list[d.i], { x1: o.x1 + cu, y1: o.y1 + cv, x2: o.x2 + cu, y2: o.y2 + cv });
+    }
+  } else if (d.kind === 'tail') Object.assign(MK.list[d.i], { x1: n.u, y1: n.v });
+  else if (d.kind === 'tip') Object.assign(MK.list[d.i], { x2: n.u, y2: n.v });
+  else if (d.kind === 'size') {
+    const ar = vb().H / 1000, dist = q => Math.hypot(q.u - o.x, (q.v - o.y) * ar);
+    MK.list[d.i].s = Math.max(TEXT_MIN, Math.min(TEXT_MAX, o.s * dist(n) / (dist(d.n0) || 1e-3)));
+  }
+  renderMarks();
+}
+function mkUp() {
+  const d = MK.drag; MK.drag = null; if (!d) return;
+  if (d.kind === 'new') {
+    if (!d.moved) {
+      if (d.hadSel) return; // a tap on the photo just lets go of the selected mark
+      const ar = vb().H / 1000, off = 0.15, tx = d.n0.u, ty = d.n0.v; // a tap: a quick arrow pointing at it from lower-left
+      MK.list.push({ x1: tx - off >= 0 ? tx - off : tx + off, y1: ty + off / ar <= 1 ? ty + off / ar : ty - off / ar, x2: tx, y2: ty });
+    } else {
+      const a = MK.list[d.i];
+      if (Math.hypot(a.x2 - a.x1, (a.y2 - a.y1) * vb().H / 1000) < 0.02) { MK.list.splice(d.i, 1); renderMarks(); return; } // too short to see
+    }
+    const i = MK.list.length - 1, a = MK.list[i];
+    Object.assign(a, { x1: r4(a.x1), y1: r4(a.y1), x2: r4(a.x2), y2: r4(a.y2) });
+    MK.sel = -1; // drawn: ready to draw the next one
+    commit(d.before);
+    return;
+  }
+  if (!d.moved) { if (d.wasSel && isText(MK.list[d.i])) editText(); return; } // tap on a selected label: type in it
+  const m = MK.list[d.i];
+  for (const k of ['x', 'y', 'x1', 'y1', 'x2', 'y2', 's']) if (typeof m[k] === 'number') m[k] = r4(m[k]);
+  commit(d.before);
+}
+/* Two fingers on the photo: whatever one finger was doing stops, and the change is put back */
+function mkCancel() {
+  const d = MK.drag; MK.drag = null; if (!d) return;
+  if (d.moved) { MK.list = d.before; if (MK.sel >= MK.list.length) MK.sel = -1; }
+  renderMarks();
+}
+function editText() { const ti = $('mkTextIn'); ti.hidden = false; ti.focus(); ti.select(); }
+function addText() {
+  const before = clone(MK.list), box = $('lbPic').getBoundingClientRect();
+  const c = lbNorm(box.left + box.width / 2, box.top + box.height / 2); // the middle of what is on screen, even zoomed in
+  MK.list.push({ t: 'text', x: r4(c.u), y: r4(c.v), s: TEXT_DEFAULT, text: 'Text' });
+  select(MK.list.length - 1);
+  commit(before);
+  MK.typing = false;
+  editText();
+}
+function undoRedo(from, to) {
+  if (!from.length) return;
+  $('mkTextIn').blur();
+  to.push(clone(MK.list)); MK.list = from.pop(); MK.sel = -1; MK.typing = false;
+  commit();
+}
+function deleteSel() {
+  if (MK.sel < 0) return;
+  const before = clone(MK.list);
+  MK.list.splice(MK.sel, 1); MK.sel = -1; MK.typing = false;
+  $('mkTextIn').blur();
+  commit(before);
 }
 
 /* Photo viewer zoom: pinch, one-finger pan while zoomed, double-tap, ctrl/trackpad pinch on desktop */
 const LB = { s: 1, x: 0, y: 0 };
-function lbApply() { $('lbStage').style.transform = `translate(${LB.x}px,${LB.y}px) scale(${LB.s})`; }
+function lbApply() { $('lbStage').style.transform = `translate(${LB.x}px,${LB.y}px) scale(${LB.s})`; if (MK.on && MK.sel >= 0) renderMarks(); } // dots stay finger-sized
 function lbZoomReset() { LB.s = 1; LB.x = 0; LB.y = 0; lbApply(); }
 function lbClamp() {
   if (LB.s <= 1.001) { LB.s = 1; LB.x = 0; LB.y = 0; return; }
@@ -173,16 +327,36 @@ function start() {
   });
   $('lbName').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('lbName').blur(); } });
   $('lbName').addEventListener('blur', () => { const p = sel(); if (p) { clearTimeout(lbNameT); saveStopQ(p); renderSheet(false); } });
-  $('lbClose').onclick = () => { $('lbName').blur(); setArrowMode(false); vanish($('lb')); setTimeout(applyUpdate, 300); };
+  $('lbClose').onclick = () => { $('lbName').blur(); setMarkup(false); vanish($('lb')); setTimeout(applyUpdate, 300); };
   $('lbImg').addEventListener('load', lbFit);
   if (window.ResizeObserver) new ResizeObserver(() => { if (!$('lb').hidden) { lbFit(); lbClamp(); lbApply(); } }).observe($('lbPic'));
-  $('lbArrow').onclick = () => setArrowMode(!ARW.on);
-  $('lbUndo').onclick = async () => {
-    const p = sel(); if (!p) return; const id = p.photos[lbIdx];
-    const m = photoMarks(p, id); if (!m.length) return;
-    p.marks[id] = m.slice(0, -1); if (!p.marks[id].length) delete p.marks[id];
-    await saveStopQ(p); renderMarks(); renderSheet(false);
+  $('lbMarkup').onclick = () => setMarkup(true);
+  $('mkDone').onclick = () => setMarkup(false);
+  $('mkUndo').onclick = () => undoRedo(MK.undo, MK.redo);
+  $('mkRedo').onclick = () => undoRedo(MK.redo, MK.undo);
+  $('mkText').onclick = addText;
+  $('mkDel').onclick = deleteSel;
+  const ti = $('mkTextIn');
+  ti.addEventListener('input', () => {
+    const m = MK.list[MK.sel]; if (!isText(m)) return;
+    if (!MK.typing) MK.typing = clone(MK.list); // the list before this round of typing, for undo
+    m.text = ti.value; renderMarks();
+  });
+  const doneTyping = () => {
+    if (!MK.typing) return;
+    const before = MK.typing; MK.typing = false;
+    const m = MK.list[MK.sel];
+    if (isText(m) && !m.text.trim()) { MK.list.splice(MK.sel, 1); MK.sel = -1; }
+    commit(before);
   };
+  ti.addEventListener('blur', doneTyping);
+  ti.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); ti.blur(); } });
+  document.addEventListener('keydown', e => {
+    if (!MK.on || $('lb').hidden || e.target === ti || e.target === $('lbName')) return;
+    if ((e.key === 'Backspace' || e.key === 'Delete') && MK.sel >= 0) { e.preventDefault(); deleteSel(); }
+    else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? undoRedo(MK.redo, MK.undo) : undoRedo(MK.undo, MK.redo); }
+    else if (e.key === 'Escape') { e.preventDefault(); MK.sel >= 0 ? select(-1) : setMarkup(false); }
+  });
   (function attachLbZoom() {
     const pic = $('lbPic');
     const rel = (x, y) => { const r = pic.getBoundingClientRect(); return { x: x - (r.left + r.width / 2), y: y - (r.top + r.height / 2) }; };
@@ -190,8 +364,8 @@ function start() {
     pic.addEventListener('touchstart', e => {
       e.preventDefault();
       const t = e.touches;
-      if (ARW.on && t.length === 1) { drawStart(t[0].clientX, t[0].clientY); pan = null; return; }
-      if (t.length === 2) { ARW.draft = null; renderMarks(); }
+      if (MK.on && t.length === 1) { mkDown(t[0].clientX, t[0].clientY); pan = null; return; }
+      if (t.length === 2) mkCancel();
       if (t.length === 2) {
         const m = rel((t[0].clientX + t[1].clientX) / 2, (t[0].clientY + t[1].clientY) / 2);
         pinch = { d: Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY) || 1, s: LB.s, u: (m.x - LB.x) / LB.s, v: (m.y - LB.y) / LB.s };
@@ -206,7 +380,7 @@ function start() {
     pic.addEventListener('touchmove', e => {
       e.preventDefault();
       const t = e.touches;
-      if (ARW.on && ARW.draft && t.length === 1) { drawMove(t[0].clientX, t[0].clientY); return; }
+      if (MK.on && MK.drag && t.length === 1) { mkMove(t[0].clientX, t[0].clientY); return; }
       if (pinch && t.length === 2) {
         const m = rel((t[0].clientX + t[1].clientX) / 2, (t[0].clientY + t[1].clientY) / 2);
         LB.s = Math.max(1, Math.min(6, pinch.s * Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY) / pinch.d));
@@ -218,7 +392,7 @@ function start() {
       }
     }, { passive: false });
     const end = e => {
-      if (ARW.draft && !e.touches.length) { drawEnd(); return; }
+      if (MK.drag && !e.touches.length) { if (e.type === 'touchcancel') mkCancel(); else mkUp(); return; }
       if (e.touches.length < 2) pinch = null;
       if (e.touches.length === 1) pan = { x0: e.touches[0].clientX, y0: e.touches[0].clientY, x: LB.x, y: LB.y };
       if (!e.touches.length) pan = null;
@@ -230,10 +404,10 @@ function start() {
       if (e.ctrlKey) lbZoomTo(LB.s * Math.exp(-e.deltaY * 0.01), p.x, p.y);
       else if (LB.s > 1) { LB.x -= e.deltaX; LB.y -= e.deltaY; lbClamp(); lbApply(); }
     }, { passive: false });
-    pic.addEventListener('dblclick', e => { if (ARW.on) return; const p = rel(e.clientX, e.clientY); lbZoomTo(LB.s > 1 ? 1 : 2.5, p.x, p.y); });
-    pic.addEventListener('mousedown', e => { if (ARW.on) { e.preventDefault(); drawStart(e.clientX, e.clientY); } });
-    window.addEventListener('mousemove', e => { if (ARW.on && ARW.draft) drawMove(e.clientX, e.clientY); });
-    window.addEventListener('mouseup', () => { if (ARW.on && ARW.draft) drawEnd(); });
+    pic.addEventListener('dblclick', e => { if (MK.on) return; const p = rel(e.clientX, e.clientY); lbZoomTo(LB.s > 1 ? 1 : 2.5, p.x, p.y); });
+    pic.addEventListener('mousedown', e => { if (MK.on && e.button === 0) { e.preventDefault(); mkDown(e.clientX, e.clientY); } });
+    window.addEventListener('mousemove', e => { if (MK.on && MK.drag) mkMove(e.clientX, e.clientY); });
+    window.addEventListener('mouseup', () => { if (MK.on && MK.drag) mkUp(); });
     window.addEventListener('resize', () => { if (!$('lb').hidden) { lbFit(); lbClamp(); lbApply(); } });
   })();
   twoTap($('lbDel'), 'Remove', 'Tap again to remove', async () => {
@@ -249,4 +423,4 @@ function start() {
   });
 }
 
-export { drawArrowsCanvas, openLightbox, photoMarks, photoName, start };
+export { drawMarksCanvas, openLightbox, photoMarks, photoName, start };

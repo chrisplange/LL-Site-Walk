@@ -4,7 +4,7 @@ import { ctx2d, dropCanvas, fmtDate, loadImg } from './util.js';
 import { dimsText, dimVal, hasDims } from './dims.js';
 import { blobURL, getBlob } from './db.js';
 import { S } from './state.js';
-import { drawArrowsCanvas, photoMarks, photoName } from './photos.js';
+import { drawMarksCanvas, photoMarks, photoName } from './photos.js';
 
 /* ---------------- PDF report ---------------- */
 async function reportImage(id, max, drawPins) {
@@ -362,7 +362,7 @@ async function buildReport(progress) {
       done++; progress(`Adding photo ${done} of ${totalPhotos}…`);
       const mk = photoMarks(p, ph[j]);
       let im = null; // one unreadable photo, or a phone out of image memory, skips that photo, not the report
-      try { im = await reportImage(ph[j], 1400, mk.length ? (ctx, w, h) => drawArrowsCanvas(ctx, w, h, mk) : null); } catch (e) { console.warn('photo skipped', e); }
+      try { im = await reportImage(ph[j], 1400, mk.length ? (ctx, w, h) => drawMarksCanvas(ctx, w, h, mk) : null); } catch (e) { console.warn('photo skipped', e); }
       if (!im) return null;
       let w = colW, h = colW * im.h / im.w;
       if (h > colW * 1.3) { h = colW * 1.3; w = h * im.w / im.h; }
