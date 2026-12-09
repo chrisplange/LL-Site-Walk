@@ -1,0 +1,720 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>LikeNew</title>
+<meta name="description" content="Offline site survey tool: drop pins on a plan, add photos and notes, share a PDF report.">
+<meta name="theme-color" content="#e9e6e2">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="LikeNew">
+<link rel="manifest" href="manifest.webmanifest" crossorigin="use-credentials">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" type="image/svg+xml" href="icons/favicon.svg">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+<link rel="preload" href="fonts/inter-var.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/TimelessSerif-Medium.woff2" as="font" type="font/woff2" crossorigin>
+<script>
+/* Theme: same scheme as Hoplite. likenew.theme = auto | linen | dark → <html data-theme="linen|dark">. Linen is the default. */
+(function () {
+  var KEY = 'likenew.theme', t = 'linen', mq = window.matchMedia ? matchMedia('(prefers-color-scheme: dark)') : null;
+  try { t = localStorage.getItem(KEY) || 'linen'; } catch (e) {}
+  function apply() {
+    var r = t === 'auto' ? (mq && mq.matches ? 'dark' : 'linen') : (t === 'dark' ? 'dark' : 'linen');
+    document.documentElement.setAttribute('data-theme', r);
+    var m = document.querySelector('meta[name="theme-color"]'); if (m) m.setAttribute('content', r === 'dark' ? '#151515' : '#e9e6e2');
+  }
+  apply();
+  if (mq) (mq.addEventListener ? mq.addEventListener('change', function () { if (t === 'auto') apply(); }) : mq.addListener(function () { if (t === 'auto') apply(); }));
+  window.appTheme = { get: function () { return t; }, set: function (v) { t = v; try { localStorage.setItem(KEY, v); } catch (e) {}
+    var still = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (document.startViewTransition && !still) document.startViewTransition(apply); else apply(); } };
+})();
+  document.addEventListener('DOMContentLoaded', function () {
+    var b = document.getElementById('brandMark'); if (!b) return;
+    var blink = function () { b.classList.add('blink'); setTimeout(function () { b.classList.remove('blink'); }, 160); };
+    setTimeout(blink, 900); b.addEventListener('click', blink);
+  });
+</script>
+<style>
+/* LikeNew — Swiss-structured UI on Hoplite's Linen / Dark tokens.
+   Layout: one-column field tool. Survey list → survey (plan with numbered pins, stop log, full-screen stop editor).
+   Theme: <html data-theme="linen|dark">, chosen in Appearance (localStorage likenew.theme = auto | linen | dark). */
+@font-face{font-family:"Inter";src:url(fonts/inter-var.woff2) format("woff2");font-weight:100 900;font-style:normal;font-display:swap}
+/* Wordmark only. Timeless Serif, Timeless Free Font License: see fonts/TimelessSerif-LICENSE.pdf */
+@font-face{font-family:"Timeless Serif";src:url(fonts/TimelessSerif-Medium.woff2) format("woff2");font-weight:500;font-style:normal;font-display:block}
+:root,[data-theme="linen"]{
+  color-scheme:light;
+  --window:#eeebe7; --content:#f6f4f1; --elevated:#fcfbf9; --sheet:#fcfbf9;
+  --brandbar:#e9e6e2; --brandbar-line:rgba(98,93,88,.18); --logo:#383532;
+  --label:#2b2927; --label2:rgba(56,53,50,.84); --label3:rgba(56,53,50,.74);
+  --fill:rgba(104,99,94,.15); --fill2:rgba(104,99,94,.09); --alt:rgba(110,104,98,.04);
+  --sep:rgba(98,93,88,.24); --sep-soft:rgba(98,93,88,.13);
+  --accent:#5c5650; --accent-sel:rgba(92,86,80,.16); --on-accent:#fff;
+  --orange:#8a5718; --red:#b0443b; --red-btn:#b0443b; --red-soft:rgba(176,68,59,.10); --ok:#4f9a62;
+  --btn:#e4e0db; --btn-hover:#dcd7d1; --group:#e9e6e1; --hl-row:rgba(44,40,36,.05);
+  --pop-border:rgba(98,93,88,.18); --pop-shadow:0 16px 44px rgba(44,40,36,.18),0 2px 6px rgba(44,40,36,.08);
+  --scrim:rgba(44,40,36,.18); --rule:#2b2927;
+  --pin:#5c5650; --pin-ink:#fff;
+  --r-ctl:4px; --r-win:6px;
+  --ease:cubic-bezier(.4,0,.2,1); --t:.18s;
+  --f:"Inter","Helvetica Neue",Helvetica,Arial,system-ui,sans-serif;
+}
+[data-theme="dark"]{
+  color-scheme:dark;
+  --window:#262626; --content:#1c1c1c; --elevated:#303030; --sheet:#2b2b2b;
+  --brandbar:#151515; --brandbar-line:#0c0c0c; --logo:rgba(236,236,236,.9);
+  --label:rgba(236,236,236,.9); --label2:rgba(200,200,200,.8); --label3:rgba(200,200,200,.68);
+  --fill:rgba(255,255,255,.08); --fill2:rgba(255,255,255,.05); --alt:rgba(255,255,255,.022);
+  --sep:#121212; --sep-soft:rgba(0,0,0,.35);
+  --accent:#f2792b; --accent-sel:rgba(242,121,43,.24); --on-accent:#141414;
+  --orange:#e3b341; --red:#ef5350; --red-btn:#c9302c; --red-soft:rgba(239,83,80,.14); --ok:#5cc08a;
+  --btn:#3b3b3b; --btn-hover:#444; --group:#2e2e2e; --hl-row:rgba(255,255,255,.055);
+  --pop-border:#3a3a3a; --pop-shadow:0 12px 34px rgba(0,0,0,.6);
+  --scrim:rgba(0,0,0,.5); --rule:rgba(236,236,236,.75);
+  --pin:#f2792b; --pin-ink:#141414;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--content);color:var(--label);font-family:var(--f);font-size:17px;line-height:1.41;letter-spacing:-.014em;
+  -webkit-text-size-adjust:100%;-webkit-font-smoothing:antialiased;font-feature-settings:"cv11","ss03"}
+/* Page itself never zooms; only the plan window does (handled in app.js) */
+html,body{touch-action:pan-x pan-y}
+body{padding-bottom:calc(120px + env(safe-area-inset-bottom,0px))}
+img{max-width:100%}
+[hidden]{display:none!important}
+button,input,textarea,select{font:inherit;color:inherit;letter-spacing:inherit}
+button{cursor:pointer;-webkit-tap-highlight-color:transparent}
+:focus-visible{outline:none;box-shadow:0 0 0 2px var(--accent)}
+.num,.foot,.zoom,.saved,.gps,.stop .sf,.stop .dim,.sheet .top .when,.badge,.stab span,.meta b,.scount b,.dims .field{font-variant-numeric:tabular-nums}
+
+/* ---------- top bars ---------- */
+.topbar{position:sticky;top:0;z-index:10;background:var(--window);color:var(--label);padding-top:env(safe-area-inset-top,0px);border-bottom:1px solid var(--sep)}
+.topbar.brandbar{background:var(--brandbar);border-bottom-color:var(--brandbar-line)}
+.topbar .in{max-width:900px;margin:0 auto;display:flex;align-items:center;gap:12px;min-height:52px;
+  padding-left:max(20px,env(safe-area-inset-left,0px));padding-right:max(20px,env(safe-area-inset-right,0px))}
+.brand{display:inline-flex;align-items:center;gap:8px;font-family:"Timeless Serif",Georgia,"Times New Roman",serif;font-weight:500;font-size:21px;letter-spacing:-.01em;line-height:1;color:var(--label);flex:none}
+.brand .eye{width:22px;height:14px;flex:none;color:var(--label);overflow:visible}
+.brand .eye .lid{transform-origin:12px 8px;transition:transform .14s var(--ease)}
+.brand .eye .iris{transition:transform .32s var(--ease)}
+@media (hover:hover){.brand:hover .eye .iris{transform:translateX(2px)}}
+.brand.blink .eye .lid{transform:scaleY(.08)}
+.llmark{flex:none;display:block;width:118px;height:21px;background:var(--logo);opacity:.9;
+  -webkit-mask:url(brand/ll-logo-h.svg) left center/contain no-repeat;mask:url(brand/ll-logo-h.svg) left center/contain no-repeat}
+/* Settings gear + menu (Hoplite popover tokens) */
+.gearwrap{position:relative;flex:none;margin-right:-8px}
+.gear{display:grid;place-items:center;width:44px;height:44px;border:0;background:none;color:var(--label2);border-radius:var(--r-ctl);transition:color var(--t) var(--ease),background-color var(--t) var(--ease)}
+.gear svg{width:21px;height:21px;transition:transform .4s var(--ease)}
+@media (hover:hover){.gear:hover{color:var(--label);background:var(--fill2)}}
+.gear[aria-expanded="true"]{color:var(--label);background:var(--fill)}
+.gear[aria-expanded="true"] svg{transform:rotate(45deg)}
+.menu{position:absolute;right:0;top:calc(100% + 6px);z-index:30;min-width:220px;padding:6px;background:var(--sheet);border:1px solid var(--pop-border);border-radius:10px;box-shadow:var(--pop-shadow);
+  transform-origin:top right;display:flex;flex-direction:column}
+.menuhead{font-size:11px;font-weight:600;letter-spacing:.09em;text-transform:uppercase;color:var(--label3);padding:8px 10px 6px}
+.menu button{display:flex;flex-direction:column;align-items:flex-start;gap:1px;text-align:left;width:100%;min-height:44px;justify-content:center;padding:6px 10px 6px 34px;border:0;background:none;border-radius:var(--r-ctl);
+  font-size:15px;color:var(--label);position:relative;transition:background-color var(--t) var(--ease)}
+.menu button small{font-size:12px;color:var(--label3)}
+@media (hover:hover){.menu button:hover{background:var(--hl-row)}}
+.menu button:focus-visible{box-shadow:0 0 0 2px var(--accent)}
+.menu button[aria-checked="true"]::before{content:"";position:absolute;left:13px;top:50%;width:10px;height:5px;border-left:2px solid var(--accent);border-bottom:2px solid var(--accent);transform:translateY(-70%) rotate(-45deg)}
+@media (prefers-reduced-motion:no-preference){.menu:not([hidden]){animation:menuin var(--t) var(--ease)}@keyframes menuin{from{opacity:0;transform:scale(.96) translateY(-4px)}}}
+.back{background:none;border:0;color:var(--label);font-weight:600;font-size:16px;padding:8px 10px 8px 0;min-height:44px;display:inline-flex;align-items:center;gap:4px;transition:opacity var(--t) var(--ease)}
+.back::before{content:"";width:9px;height:9px;border-left:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg);margin-right:4px}
+@media (hover:hover){.back:hover{opacity:.7}}
+.chip{margin-left:auto;min-width:0;overflow:hidden;text-overflow:ellipsis;display:inline-flex;align-items:center;gap:7px;font-size:12px;font-weight:500;letter-spacing:0;padding:4px 0;color:var(--label3);white-space:nowrap}
+.chip::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--ok);flex:none}
+.chip{cursor:pointer;min-height:28px;-webkit-tap-highlight-color:transparent}
+.chip.setup::before{background:var(--label3)}
+.chip.fail{color:var(--red);font-weight:600}
+.chip.fail::before{background:var(--red)}
+@media (prefers-reduced-motion:no-preference){.chip.setup::before{animation:breathe 1.6s var(--ease) infinite alternate}@keyframes breathe{from{opacity:.25}to{opacity:1}}}
+
+.wrap{max-width:900px;margin:0 auto;display:flex;flex-direction:column;gap:18px;padding-block:24px 20px;
+  padding-left:max(20px,env(safe-area-inset-left,0px));padding-right:max(20px,env(safe-area-inset-right,0px))}
+
+/* ---------- controls ---------- */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:0 16px;border-radius:var(--r-ctl);border:0;background:var(--btn);
+  font-weight:600;font-size:15px;letter-spacing:-.01em;color:var(--label);transition:background-color var(--t) var(--ease),box-shadow var(--t) var(--ease),opacity var(--t) var(--ease),transform var(--t) var(--ease)}
+.btn:active{transform:scale(.985)}
+@media (hover:hover){.btn:hover{background:var(--btn-hover)}}
+.btn.primary{background:var(--accent);color:var(--on-accent)}
+.btn.dark,.btn.armed{background:var(--label);color:var(--content)}
+@media (hover:hover){.btn.primary:hover,.btn.dark:hover,.btn.armed:hover{background:var(--accent);filter:brightness(1.08)}.btn.dark:hover,.btn.armed:hover{background:var(--label)}}
+.btn.primary:focus-visible,.btn.dark:focus-visible,.btn.armed:focus-visible,.btn.danger.confirm:focus-visible{box-shadow:0 0 0 2px var(--sheet),0 0 0 4px var(--accent)}
+.btn.danger{color:var(--red);background:transparent;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--red) 45%,transparent)}
+@media (hover:hover){.btn.danger:hover{background:var(--red-soft)}}
+.btn.danger.confirm{background:var(--red-btn);color:#fff;box-shadow:none}
+.btn:disabled{opacity:.4;cursor:default;transform:none;filter:none}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.spacer{flex:1}
+
+.banner{background:var(--elevated);border:1px solid var(--sep-soft);border-left:3px solid var(--accent);border-radius:var(--r-ctl);padding:12px 14px;font-size:15px;display:flex;gap:10px;align-items:flex-start}
+.banner p{margin:0;flex:1;min-width:0}
+.banner > button:not(.btn){background:none;border:0;font-weight:600;color:var(--label3);padding:2px 4px}
+.banner.warn{background:var(--red-soft);border-color:color-mix(in srgb,var(--red) 30%,transparent);border-left-color:var(--red);flex-direction:column;gap:8px}
+.banner.warn b.t{color:var(--red)}
+.banner .xrow{display:flex;align-items:center;gap:10px;width:100%}
+.banner .xrow span{flex:1;min-width:0;overflow-wrap:anywhere}
+.banner .xrow .btn{min-height:36px;padding:0 12px;font-size:15px;color:var(--label);background:var(--btn)}
+.syncline{margin:-6px 0 0;font-size:13px;color:var(--label3)}
+.syncline button{background:none;border:0;padding:4px 2px;color:var(--label);font-weight:600;text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px;font-size:13px}
+.syncline.err{color:var(--red)}
+.scard .badges{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.badge{font-size:11px;font-weight:600;letter-spacing:.07em;text-transform:uppercase;padding:2px 7px;border-radius:3px;background:var(--fill2);color:var(--label2);border:1px solid transparent}
+.badge.pub{background:var(--accent-sel);color:var(--label)}
+.badge.exp{background:var(--red-soft);color:var(--red)}
+.badge.wait{border-style:dashed;border-color:var(--sep);background:transparent}
+.shareBox{display:flex;flex-direction:column;gap:8px;padding-bottom:14px;border-bottom:1px solid var(--sep-soft)}
+.ownerOnly{display:flex;flex-direction:column;gap:12px}
+body.ro #actionBar,body.ro #addSheetBtn,body.ro #sCam,body.ro #sLib,body.ro #sMove,body.ro #sDel,body.ro #lbArrow,body.ro #lbUndo,body.ro #lbDel,body.ro .ownerOnly,body.ro #shareBox{display:none!important}
+body.ro{padding-bottom:calc(24px + env(safe-area-inset-bottom,0px))}
+
+/* ---------- type ---------- */
+h1.pg{font-size:34px;font-weight:700;margin:0;line-height:1;letter-spacing:-.035em;text-wrap:balance}
+.sub{color:var(--label2);font-size:15px;margin:0}
+#listSub{margin-top:8px}
+.sec{font-size:11px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:var(--label);margin:14px 0 -6px;display:flex;gap:10px;align-items:baseline;
+  border-top:2px solid var(--rule);padding-top:9px}
+.sec > span{font-weight:400!important;letter-spacing:.02em!important;text-transform:none!important;color:var(--label3)}
+
+/* ---------- forms ---------- */
+.form{background:var(--elevated);border:1px solid var(--sep-soft);border-radius:var(--r-win);padding:18px;display:flex;flex-direction:column;gap:14px}
+label.fl{display:flex;flex-direction:column;gap:6px;font-size:11px;font-weight:600;color:var(--label2);text-transform:uppercase;letter-spacing:.09em}
+.field{width:100%;border:1px solid var(--sep);border-radius:var(--r-ctl);background:var(--content);padding:11px 12px;font-size:17px;font-weight:400;letter-spacing:-.014em;text-transform:none;color:var(--label);
+  transition:border-color var(--t) var(--ease),box-shadow var(--t) var(--ease)}
+.field::placeholder{color:var(--label3);opacity:.75}
+.field:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-sel);outline:none}
+textarea.field{min-height:110px;resize:vertical;line-height:1.5}
+select.field{appearance:none;-webkit-appearance:none;padding-right:34px;background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%);
+  background-position:calc(100% - 17px) 52%,calc(100% - 12px) 52%;background-size:5px 5px,5px 5px;background-repeat:no-repeat}
+.check{display:flex;gap:10px;align-items:center;font-size:15px;line-height:1.35}
+.check input{width:20px;height:20px;accent-color:var(--accent);flex:none}
+
+/* ---------- survey list: index rows on a rule ---------- */
+.slist{display:flex;flex-direction:column}
+.scard{display:flex;flex-direction:column;gap:2px;text-align:left;width:100%;background:transparent;border:0;border-bottom:1px solid var(--sep-soft);border-radius:0;padding:16px 4px;min-width:0;
+  transition:background-color var(--t) var(--ease)}
+@media (hover:hover){.scard:hover{background:var(--hl-row)}}
+.scard:active{background:var(--hl-row)}
+.scard .sname{font-weight:600;font-size:17px;letter-spacing:-.02em;overflow-wrap:anywhere}
+.scard .smeta,.scard .scount{font-size:13px;color:var(--label3)}
+.scard .scount b{color:var(--label);font-weight:600;font-size:12.5px;font-variant-numeric:tabular-nums}
+.emptycard{border:1px dashed var(--sep);border-radius:var(--r-win);padding:22px;color:var(--label2)}
+.emptycard h3{margin:0 0 6px;color:var(--label);font-size:20px;letter-spacing:-.02em}
+.emptycard p{margin:0;max-width:60ch;font-size:15px}
+.foot{font-size:12px;color:var(--label3);}
+.colophon{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 16px;margin-top:28px;padding-top:16px;border-top:1px solid var(--sep-soft)}
+.colophon .foot{min-width:0}
+
+/* ---------- survey header ---------- */
+#svName{font-size:28px;font-weight:700;letter-spacing:-.03em;line-height:1.1;background:transparent;border:0;border-bottom:1px solid transparent;padding:2px 0 4px;width:100%;color:var(--label);border-radius:0;
+  transition:border-color var(--t) var(--ease)}
+#svName:focus{border-bottom-color:var(--accent);outline:none;box-shadow:none}
+.meta{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13px;color:var(--label3);margin-top:4px}
+.meta b{color:var(--label);font-weight:600;font-variant-numeric:tabular-nums}
+
+/* ---------- plan panel ---------- */
+.panel{background:var(--elevated);border:1px solid var(--sep-soft);border-radius:var(--r-win);overflow:hidden}
+.mapbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--sep-soft);background:var(--elevated)}
+.hint{font-size:13px;color:var(--label3)}
+.hint.live{color:var(--label);font-weight:600}
+.zoom{display:flex;align-items:center;gap:6px;margin-left:auto;font-size:12px;color:var(--label3)}
+.zoom button{width:36px;height:36px;border-radius:var(--r-ctl);border:0;background:var(--btn);font-size:19px;font-weight:500;color:var(--label);transition:background-color var(--t) var(--ease)}
+@media (hover:hover){.zoom button:hover{background:var(--btn-hover)}}
+.mapscroll{overflow:auto;max-height:68vh;background:var(--window);-webkit-overflow-scrolling:touch}
+.mapinner{position:relative;width:100%}
+.mapinner img{display:block;width:100%;max-width:none;height:auto;user-select:none;-webkit-user-select:none;-webkit-user-drag:none;-webkit-touch-callout:none}
+.mapinner.armed{cursor:crosshair;outline:2px solid var(--accent);outline-offset:-2px}
+.pin{position:absolute;transform:translate(-50%,-100%);display:flex;flex-direction:column;align-items:center;border:0;background:none;padding:0}
+.pin span{display:grid;place-items:center;min-width:28px;height:28px;padding:0 6px;border-radius:14px;background:var(--pin);color:var(--pin-ink);font-weight:700;font-size:13px;letter-spacing:-.01em;
+  font-variant-numeric:tabular-nums;border:2px solid #fff;box-shadow:0 0 0 1px rgba(43,41,39,.55),0 2px 5px rgba(0,0,0,.28);transition:transform var(--t) var(--ease)}
+.pin i{width:2px;height:10px;background:#2b2927}
+.pin.issue span{background:var(--red);color:#fff}
+.pin.sel span{background:#151515;color:#fff;transform:scale(1.18)}
+.mapinner.armed .pin{pointer-events:none}
+.mapinner canvas.detail{position:absolute;pointer-events:none;display:block}
+.pin.moving{opacity:.45}
+.pin.moving span{border-style:dashed}
+.mapinner,.mapinner .pin{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+.pin{transform-origin:50% 100%}
+.pin.lifted,.pin.ghost{z-index:6;pointer-events:none}
+.pin.lifted span,.pin.ghost span{transform:scale(1.16);box-shadow:0 0 0 1px rgba(43,41,39,.55),0 10px 18px rgba(0,0,0,.30)}
+.mapinner.dragging{cursor:grabbing}
+.pinshadow{position:absolute;width:14px;height:6px;border-radius:50%;background:rgba(0,0,0,.38);filter:blur(1.5px);transform:translate(-50%,-50%);pointer-events:none;z-index:5}
+
+.empty{padding:26px 22px;display:flex;flex-direction:column;gap:14px;align-items:flex-start}
+.empty h2{font-size:22px;margin:0;letter-spacing:-.025em}
+.empty ol{margin:0;padding-left:20px;color:var(--label2);font-size:15px;display:flex;flex-direction:column;gap:6px;max-width:60ch}
+.empty ol::marker,.empty li::marker{color:var(--label3)}
+.sheets{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:10px;width:100%}
+.sheets button{display:flex;flex-direction:column;gap:4px;align-items:center;padding:6px;border:1px solid var(--sep);border-radius:var(--r-ctl);background:var(--content);min-width:0;font-size:13px;transition:box-shadow var(--t) var(--ease),border-color var(--t) var(--ease)}
+.sheets canvas{width:100%;height:auto;border-radius:2px;background:#fff}
+.sheets button.picked{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent);position:relative}
+.sheets button.picked::after{content:"✓";position:absolute;top:6px;right:6px;width:24px;height:24px;border-radius:12px;background:var(--accent);color:var(--on-accent);display:grid;place-items:center;font-weight:700;font-size:13px}
+.sheetbar{display:flex;gap:4px;overflow-x:auto;padding:8px 12px;border-bottom:1px solid var(--sep-soft);-webkit-overflow-scrolling:touch;scrollbar-width:none}
+.sheetbar::-webkit-scrollbar{display:none}
+.stab{flex:none;display:inline-flex;align-items:center;gap:8px;min-height:34px;padding:0 12px;border-radius:var(--r-ctl);border:0;background:var(--fill2);font-weight:600;font-size:13px;color:var(--label2);white-space:nowrap;max-width:60vw;overflow:hidden;text-overflow:ellipsis;
+  transition:background-color var(--t) var(--ease),color var(--t) var(--ease)}
+@media (hover:hover){.stab:hover{background:var(--fill)}}
+.stab span{font-size:11px;font-weight:600;min-width:20px;height:18px;padding:0 5px;border-radius:3px;background:var(--fill);display:inline-grid;place-items:center}
+.stab.on{background:var(--accent);color:var(--on-accent)}
+.stab.on span{background:rgba(255,255,255,.22);color:inherit}
+.stab.add{background:transparent;box-shadow:inset 0 0 0 1px var(--sep);color:var(--label3);font-weight:500}
+.shset{display:flex;flex-direction:column;gap:8px}
+.shrow{display:flex;gap:8px;align-items:center}
+.shrow .field{flex:1;min-width:0}
+.shrow .sub{white-space:nowrap}
+
+/* ---------- stop log: numbered rows on a rule ---------- */
+.stops{display:flex;flex-direction:column}
+.stop{display:grid;grid-template-columns:40px 1fr;gap:14px;padding:14px 6px 14px 4px;background:transparent;border:0;border-bottom:1px solid var(--sep-soft);border-radius:0;text-align:left;width:100%;
+  transition:background-color var(--t) var(--ease)}
+@media (hover:hover){.stop:hover{background:var(--hl-row)}}
+.stop.sel{background:var(--accent-sel)}
+.stop .num{display:grid;place-items:center;width:36px;height:36px;border-radius:var(--r-ctl);background:var(--fill);color:var(--label);font-weight:600;font-size:14px}
+.stop.sel .num{background:var(--accent);color:var(--on-accent)}
+.stop .body{min-width:0;display:flex;flex-direction:column;gap:4px}
+.stop .zone{font-size:17px;font-weight:600;letter-spacing:-.015em;overflow-wrap:anywhere}
+.stop.issue{box-shadow:inset 3px 0 0 var(--red)}
+.stop.issue .num{background:var(--red);color:#fff}
+.tag{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;padding:2px 6px;border-radius:3px;vertical-align:2px;margin-left:6px}
+.tag.issue{background:var(--red);color:#fff}
+.issuebox{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 14px;border:0;border-radius:var(--r-ctl);background:var(--btn);cursor:pointer;font-size:15px;-webkit-tap-highlight-color:transparent;
+  transition:background-color var(--t) var(--ease),box-shadow var(--t) var(--ease)}
+.issuebox input{width:18px;height:18px;margin:0;accent-color:var(--red);flex:none}
+.issuebox b{font-weight:600}
+.photorow{gap:6px;flex-wrap:nowrap}
+.photorow .btn,.photorow .issuebox{flex:1 1 auto;justify-content:center;padding:0 10px;font-size:15px;white-space:nowrap;min-width:0}
+.photorow .issuebox{flex:0 0 auto}
+.issuebox.on{background:var(--red-soft);box-shadow:inset 0 0 0 1px var(--red)}
+.issuebox.on b{color:var(--red)}
+.choice{display:flex;flex-direction:column;gap:8px}
+.choice label{display:flex;gap:12px;align-items:flex-start;padding:14px;border:1px solid var(--sep);border-radius:var(--r-win);cursor:pointer;font-size:15px;background:var(--content);
+  transition:border-color var(--t) var(--ease),background-color var(--t) var(--ease)}
+.choice b{font-weight:600}
+.choice input{width:18px;height:18px;margin-top:2px;accent-color:var(--accent);flex:none}
+.choice small{display:block;color:var(--label3);font-size:13px;margin-top:2px}
+.choice label:has(input:checked){border-color:var(--accent);background:var(--accent-sel)}
+.stop .zone.none{color:var(--label3);font-weight:400;font-style:italic}
+.stop .note{color:var(--label2);font-size:15px;white-space:pre-wrap;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.stop .sf{font-size:12px;color:var(--label3);display:flex;gap:12px;flex-wrap:wrap;letter-spacing:0}
+.thumbs{display:flex;gap:6px;overflow-x:auto;margin-top:2px}
+.thumbs img{width:56px;height:56px;object-fit:cover;border-radius:3px;flex:none;background:var(--fill2)}
+.listempty{padding:18px;color:var(--label2);border:1px dashed var(--sep);border-radius:var(--r-win);font-size:15px;margin-top:12px}
+
+details.settings{background:var(--elevated);border:1px solid var(--sep-soft);border-radius:var(--r-win);margin-top:18px}
+details.settings summary{padding:13px 16px;font-size:17px;font-weight:600;cursor:pointer;list-style:none;display:flex;justify-content:space-between;align-items:center;letter-spacing:-.015em}
+details.settings summary::-webkit-details-marker{display:none}
+details.settings summary::after{content:"";width:8px;height:8px;border-right:1.5px solid var(--label3);border-bottom:1.5px solid var(--label3);transform:rotate(45deg) translate(-2px,-2px);transition:transform var(--t) var(--ease)}
+details.settings[open] summary::after{transform:rotate(-135deg) translate(-2px,-2px)}
+details.settings .in{padding:4px 16px 16px;display:flex;flex-direction:column;gap:12px;border-top:1px solid var(--sep-soft);padding-top:14px}
+
+/* Main action pinned to the bottom, in thumb reach */
+.actionbar{position:fixed;left:0;right:0;bottom:0;z-index:15;background:color-mix(in srgb,var(--window) 88%,transparent);-webkit-backdrop-filter:saturate(1.4) blur(14px);backdrop-filter:saturate(1.4) blur(14px);border-top:1px solid var(--sep);
+  padding-top:10px;padding-bottom:calc(10px + env(safe-area-inset-bottom,0px));padding-left:max(20px,env(safe-area-inset-left,0px));padding-right:max(20px,env(safe-area-inset-right,0px))}
+.actionbar .in{max-width:900px;margin:0 auto}
+.actionbar .btn{width:100%;min-height:50px;font-size:17px;letter-spacing:-.015em}
+/* Tablet / large screen in landscape, with a plan loaded: plan + button on the left, stops on the right */
+.shead{display:flex;flex-direction:column;gap:16px}
+.leftcol,.rightcol{display:flex;flex-direction:column;gap:16px;min-width:0}
+.rightcol{gap:0}
+@media (min-width:900px) and (orientation:landscape){
+  #surveyView.split{display:flex;flex-direction:column;height:100vh;height:100dvh}
+  body.split-on{padding-bottom:0}
+  #surveyView.split .topbar .in{max-width:none}
+  #surveyView.split .wrap.survey{flex:1;min-height:0;max-width:none;width:100%;display:grid;
+    grid-template-columns:minmax(0,1.75fr) minmax(320px,1fr);grid-template-rows:auto minmax(0,1fr);gap:14px 28px;padding-block:16px}
+  #surveyView.split .shead{grid-column:1 / -1;flex-direction:row;align-items:center;gap:16px}
+  #surveyView.split .shead .stitle{flex:1;min-width:0}
+  #surveyView.split .leftcol{min-height:0;gap:10px}
+  #surveyView.split #mapPanel{flex:1;min-height:0;display:flex;flex-direction:column}
+  #surveyView.split .mapscroll{flex:1;max-height:none;min-height:0}
+  #surveyView.split .actionbar{position:static;padding:0;background:none;border:0;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none}
+  #surveyView.split .actionbar .in{max-width:none}
+  #surveyView.split .rightcol{min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;padding-bottom:calc(16px + env(safe-area-inset-bottom,0px));padding-right:2px}
+  #surveyView.split .sec{position:sticky;top:0;background:var(--content);z-index:1;margin-top:0;padding-bottom:8px;margin-bottom:0}
+}
+/* Stop editor: full screen */
+.sheet{position:fixed;inset:0;z-index:20;background:var(--sheet);overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;
+  padding-bottom:calc(24px + env(safe-area-inset-bottom,0px));padding-left:max(20px,env(safe-area-inset-left,0px));padding-right:max(20px,env(safe-area-inset-right,0px))}
+.sheet .in{max-width:900px;margin:0 auto;display:flex;flex-direction:column;gap:16px;min-height:100%}
+.sheet .top{display:flex;align-items:center;gap:12px;position:sticky;top:0;z-index:2;background:var(--window);color:var(--label);border-bottom:1px solid var(--sep);
+  margin-left:calc(-1 * max(20px,env(safe-area-inset-left,0px)));margin-right:calc(-1 * max(20px,env(safe-area-inset-right,0px)));
+  padding:calc(8px + env(safe-area-inset-top,0px)) max(20px,env(safe-area-inset-right,0px)) 8px max(20px,env(safe-area-inset-left,0px))}
+.sheet .top .btn{background:var(--accent);color:var(--on-accent);margin-left:auto;min-width:84px}
+.sheet .top .btn:focus-visible{box-shadow:0 0 0 2px var(--window),0 0 0 4px var(--accent)}
+.sheet textarea.field{min-height:38vh}
+body.editing{overflow:hidden}
+.sheet .top .n{font-size:20px;font-weight:700;letter-spacing:-.025em}
+.sheet .top .when{font-size:12px;color:var(--label3);letter-spacing:0}
+.zchips{display:flex;flex-wrap:wrap;gap:6px;margin-top:-6px}
+.zchip{border:0;background:var(--fill2);border-radius:var(--r-ctl);padding:4px 11px;font-size:15px;font-weight:500;min-height:32px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--label2);
+  transition:background-color var(--t) var(--ease)}
+@media (hover:hover){.zchip:hover{background:var(--fill)}}
+.photos{display:grid;grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:6px}
+.photos button{padding:0;border:0;background:var(--fill2);border-radius:var(--r-ctl);overflow:hidden;aspect-ratio:1;max-width:100%}
+.photos img{width:100%;height:100%;object-fit:cover;display:block}
+.status{font-size:15px;min-height:20px;color:var(--label3)}
+.status:empty{display:none}
+.status.err{color:var(--red)} .status.ok{color:var(--ok)}
+.saved{font-size:12px;color:var(--label3);letter-spacing:0}
+.gps{font-size:12px;color:var(--label3);letter-spacing:0}
+.dims{border:1px solid var(--sep);border-radius:var(--r-win);min-width:0}
+.dims summary{display:flex;align-items:center;gap:10px;min-height:44px;padding:0 12px;cursor:pointer;list-style:none;-webkit-tap-highlight-color:transparent}
+.dims summary::-webkit-details-marker{display:none}
+.dims summary::before{content:"";flex:none;width:7px;height:7px;border-right:1.5px solid var(--label3);border-bottom:1.5px solid var(--label3);transform:rotate(-45deg);transition:transform var(--t) var(--ease)}
+.dims[open] summary::before{transform:rotate(45deg) translate(-2px,-1px)}
+.dims .dl{font-size:11px;font-weight:600;color:var(--label2);text-transform:uppercase;letter-spacing:.09em;flex:none}
+.dims .dv{margin-left:auto;min-width:0;font-size:13px;color:var(--label3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+.dims .dv.set{color:var(--label)}
+.dims .dv{transition:opacity var(--t) var(--ease)}
+.dims[open] .dv{opacity:0}
+.dims .dbody{padding:0 12px 12px;display:flex;flex-direction:column;gap:8px}
+.dims .unit{font-size:12px;color:var(--label3)}
+.dims .g{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.dims label{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:500;color:var(--label3)}
+.dims .field{padding:10px;text-align:center;font-size:16px;letter-spacing:0}
+.stop .dim{font-size:13px;color:var(--label);letter-spacing:0}
+
+/* Photo viewer: always dark (Hoplite Dark tokens) so photos read true */
+.lightbox{position:fixed;inset:0;z-index:40;background:#111;color:rgba(236,236,236,.9);display:flex;flex-direction:column;color-scheme:dark;
+  padding:calc(12px + env(safe-area-inset-top,0px)) max(12px,env(safe-area-inset-right,0px)) calc(12px + env(safe-area-inset-bottom,0px)) max(12px,env(safe-area-inset-left,0px))}
+.lightbox .bar{display:flex;gap:8px;justify-content:space-between;align-items:center;color:rgba(236,236,236,.9);flex-wrap:wrap;font-size:15px;font-weight:500}
+.lightbox .bar .row{gap:6px}
+.lightbox .bar .btn{background:#3b3b3b;color:rgba(236,236,236,.92);min-height:44px;padding:0 12px;font-size:15px}
+@media (hover:hover){.lightbox .bar .btn:hover{background:#474747}}
+.lightbox .bar .btn:focus-visible{box-shadow:0 0 0 2px #f2792b}
+.lightbox .bar .btn.danger{color:#ef5350;background:transparent;box-shadow:inset 0 0 0 1px rgba(239,83,80,.5)}
+.lightbox .bar .btn.danger.confirm{background:#c9302c;color:#fff;box-shadow:none}
+.lightbox .pic{flex:1;min-height:0;display:grid;place-items:center;overflow:hidden;touch-action:none}
+.lightbox .stage{position:relative;transform-origin:center center;will-change:transform}
+.lightbox .stage img{display:block;width:100%;height:100%;max-width:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.lightbox .stage svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
+.lightbox.drawing .pic{cursor:crosshair}
+.lightbox .bar .btn:disabled{opacity:.35}
+.lightbox .bar .btn.armed{background:#e5372b;color:#fff}
+.lightbox .hintz.live{color:#fff;font-weight:600}
+.photos button{position:relative}
+.lightbox .lbname{width:100%;margin-top:10px;border:1px solid #3a3a3a;border-radius:var(--r-ctl);background:#1c1c1c;color:rgba(236,236,236,.92);padding:11px 12px;font-size:17px;transition:border-color var(--t) var(--ease),box-shadow var(--t) var(--ease)}
+.lightbox .lbname:focus{border-color:#f2792b;outline:none;box-shadow:0 0 0 3px rgba(242,121,43,.24)}
+.lightbox .lbname.prompt{border-color:#f2792b;box-shadow:0 0 0 3px rgba(242,121,43,.3)}
+.lightbox .lbname::placeholder{color:rgba(200,200,200,.5)}
+.photos .cap{position:absolute;left:0;right:0;bottom:0;padding:14px 6px 5px;background:linear-gradient(transparent,rgba(0,0,0,.72));color:#fff;font-size:11px;font-weight:500;line-height:1.2;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.photos .mk{position:absolute;right:4px;top:4px;min-width:20px;height:20px;padding:0 5px;border-radius:10px;background:#e5372b;color:#fff;font-size:12px;font-weight:700;display:grid;place-items:center;box-shadow:0 1px 3px rgba(0,0,0,.4);font-variant-numeric:tabular-nums}
+.lightbox .hintz{color:rgba(200,200,200,.6);font-size:12px;text-align:center;margin-top:6px}
+
+.modal{position:fixed;inset:0;z-index:45;background:var(--scrim);display:grid;place-items:end center;-webkit-backdrop-filter:blur(2px);backdrop-filter:blur(2px);
+  padding-left:max(12px,env(safe-area-inset-left,0px));padding-right:max(12px,env(safe-area-inset-right,0px));padding-bottom:calc(12px + env(safe-area-inset-bottom,0px))}
+.modal .card{background:var(--sheet);border:1px solid var(--pop-border);border-radius:10px;box-shadow:var(--pop-shadow);padding:20px;width:100%;max-width:520px;display:flex;flex-direction:column;gap:12px}
+.modal h3{margin:0;font-size:20px;letter-spacing:-.02em}
+.modal p{margin:0;color:var(--label2);font-size:15px;overflow-wrap:anywhere}
+@media (min-width:640px){.modal{place-items:center}}
+
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:max(calc(16px + env(safe-area-inset-bottom,0px)),calc(var(--lift,0px) + 10px));z-index:50;
+  background:color-mix(in srgb,var(--label) 92%,transparent);color:var(--content);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);
+  padding:6px 14px;border-radius:999px;font-size:13px;font-weight:500;line-height:1.35;letter-spacing:-.005em;box-shadow:0 4px 14px rgba(0,0,0,.18);
+  width:max-content;max-width:min(340px,calc(100% - 40px));text-align:center;pointer-events:none}
+@media (prefers-reduced-motion:no-preference){
+  .modal .card{animation:up .24s cubic-bezier(.2,.8,.2,1)}
+  .sheet{animation:sheetin .28s cubic-bezier(.2,.8,.2,1)}
+  @keyframes sheetin{from{transform:translateY(28px);opacity:0}}
+  .toast{animation:fadeup var(--t) var(--ease)}
+  @keyframes up{from{transform:translateY(16px);opacity:0}}
+  @keyframes fadeup{from{transform:translate(-50%,8px);opacity:0}}
+}
+/* ---------- small screens: no clipped or crowded text ---------- */
+.listhead .lh-title{min-width:0;flex:1}
+#svName{text-overflow:ellipsis}
+.sheet .top .n{white-space:nowrap;flex:none}
+.sheet .top .when{min-width:0;flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dims .field{padding:10px 6px}
+@media (max-width:560px){
+  #svName{font-size:24px}
+  .listhead .lh-title{flex:1 1 100%}
+  .listhead .btn{flex:1 1 0}
+}
+@media (max-width:374px){
+  .photorow{flex-wrap:wrap}
+  .photorow .btn{flex:1 1 calc(50% - 3px)}
+  .photorow .issuebox{flex:1 1 100%}
+}
+@media (max-width:400px){
+  .sheet .top .when{font-size:11px}
+  .topbar .in{gap:10px}
+}
+@media (max-width:340px){.chip{font-size:11px}}
+
+/* ---------- motion: ease in and out, cubic-bezier(.4,0,.2,1) ---------- */
+.chip,.chip::before{transition:color var(--t) var(--ease),background-color var(--t) var(--ease)}
+.syncline button,.banner > button:not(.btn){transition:opacity var(--t) var(--ease)}
+@media (hover:hover){.syncline button:hover,.banner > button:not(.btn):hover{opacity:.65}}
+.pin span{transition:transform var(--t) var(--ease),background-color var(--t) var(--ease),color var(--t) var(--ease)}
+.photos button img{transition:transform .3s var(--ease),opacity var(--t) var(--ease)}
+@media (hover:hover){.photos button:hover img{transform:scale(1.04)}}
+.photos button:active img{opacity:.8}
+.check input,.choice input,.issuebox input{transition:transform var(--t) var(--ease)}
+.check:active input,.choice label:active input,.issuebox:active input{transform:scale(.9)}
+.stop:active,.scard:active{transition-duration:.06s}
+@media (prefers-reduced-motion:no-preference){
+  #listView .wrap,#surveyView .wrap{animation:rise .26s var(--ease)}
+  .banner,#newForm,.syncline,.emptycard{animation:rise var(--t) var(--ease)}
+  details.settings[open] .in{animation:rise .22s var(--ease)}
+  .dims[open] .dbody{animation:rise .2s var(--ease)}
+  .modal{animation:fade var(--t) var(--ease)}
+  .lightbox{animation:fade .2s var(--ease)}
+  .lightbox .stage img{animation:fade .24s var(--ease)}
+  .photos button{animation:pop .22s var(--ease)}
+  @keyframes rise{from{transform:translateY(6px);opacity:0}}
+  @keyframes fade{from{opacity:0}}
+  @keyframes pop{from{transform:scale(.94);opacity:0}}
+  .pin.ghost{animation:pinin .2s cubic-bezier(.34,1.56,.64,1) both}
+  .pinshadow{animation:fade .2s var(--ease) both}
+  .pin.drop{animation:pindrop .34s cubic-bezier(.34,1.4,.64,1) both}
+  .pin.land{animation:pinland .3s var(--ease) both}
+  @keyframes pinin{from{opacity:0;transform:translate(-50%,-100%) scale(.55)}}
+  @keyframes pindrop{from{opacity:0;transform:translate(-50%,-100%) translateY(-18px) scale(.9)}}
+  @keyframes pinland{0%{transform:translate(-50%,-100%) scale(1.14)}55%{transform:translate(-50%,-100%) scale(1.04,.9)}100%{transform:translate(-50%,-100%)}}
+  ::view-transition-old(root),::view-transition-new(root){animation-duration:.24s;animation-timing-function:cubic-bezier(.4,0,.2,1)}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+/* ---------- survey card long-press menu ---------- */
+.scard{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;transition:background-color var(--t) var(--ease),transform .22s var(--ease)}
+.scard.pressing{transform:scale(.985);background:var(--hl-row)}
+.scard.held{transform:scale(1.01);background:var(--elevated);box-shadow:var(--pop-shadow);border-radius:var(--r-win);position:relative;z-index:31}
+.cardmenu{position:fixed;right:auto;top:0;left:0;z-index:32;min-width:232px;max-width:min(300px,calc(100vw - 24px))}
+.cardmenu .menuhead{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-transform:none;letter-spacing:-.005em;font-size:13px}
+.cardmenu button{flex-direction:row;align-items:center;justify-content:space-between;padding:6px 10px 6px 12px;font-size:16px}
+.cardmenu button svg{width:19px;height:19px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;color:var(--label2)}
+.cardmenu button[disabled]{color:var(--label3)}
+.cardmenu button[disabled] svg{color:var(--label3)}
+.cardmenu button + button{border-top:1px solid var(--sep-soft);border-radius:0}
+.cardscrim{position:fixed;inset:0;z-index:30;background:color-mix(in srgb,var(--window) 40%,transparent);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
+@media (prefers-reduced-motion:no-preference){.cardscrim:not([hidden]){animation:fade .2s var(--ease)}.cardscrim.leaving{animation:fadeout .18s var(--ease) forwards}}
+/* ---------- exits: everything that fades in also fades out (vanish() in app.js adds .leaving) ---------- */
+.leaving{pointer-events:none}
+.hint{transition:color var(--t) var(--ease)}
+@media (prefers-reduced-motion:no-preference){
+  .sheet.leaving{animation:sheetout .2s var(--ease) forwards}
+  .modal.leaving{animation:fadeout .2s var(--ease) forwards}
+  .modal.leaving .card{animation:cardout .2s var(--ease) forwards}
+  .lightbox.leaving{animation:fadeout .2s var(--ease) forwards}
+  .toast.leaving{animation:toastout .18s var(--ease) forwards}
+  .menu.leaving{animation:menuout .14s var(--ease) forwards}
+  #newForm.leaving,.banner.leaving{animation:fadeout .16s var(--ease) forwards}
+  .stop.fresh{animation:rise .3s var(--ease)}
+  #mapPanel[data-mode=map] .mapscroll,#mapPanel .empty{animation:fade .24s var(--ease)}
+  @keyframes sheetout{to{transform:translateY(22px);opacity:0}}
+  @keyframes cardout{to{transform:translateY(10px) scale(.985);opacity:0}}
+  @keyframes toastout{to{transform:translate(-50%,6px);opacity:0}}
+  @keyframes menuout{to{opacity:0;transform:scale(.97) translateY(-3px)}}
+  @keyframes fadeout{to{opacity:0}}
+}
+</style>
+</head>
+<body>
+
+<!-- ============ SURVEY LIST ============ -->
+<div id="listView">
+  <header class="topbar brandbar"><div class="in">
+    <span class="brand" id="brandMark"><svg class="eye" viewBox="0 0 24 16" aria-hidden="true"><g class="lid"><path d="M1.2 8C4.6 3 8 1.2 12 1.2S19.4 3 22.8 8C19.4 13 16 14.8 12 14.8S4.6 13 1.2 8Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><g class="iris"><circle cx="12" cy="8" r="3.4" fill="currentColor"/><circle cx="13.2" cy="6.8" r=".9" fill="var(--brandbar)"/></g></g></svg>LikeNew</span>
+    <span class="chip setup" id="netChip"></span>
+    <div class="gearwrap">
+      <button class="gear" id="gearBtn" aria-label="Settings" aria-haspopup="menu" aria-expanded="false" aria-controls="gearMenu">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7.6" fill="none" stroke="currentColor" stroke-width="3.2" stroke-dasharray="2.9 3.07" transform="rotate(-8 12 12)"/><circle cx="12" cy="12" r="5.6" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="2" fill="currentColor"/></svg>
+      </button>
+      <div class="menu" id="gearMenu" role="menu" aria-label="Settings" hidden>
+        <div class="menuhead">Appearance</div>
+        <button role="menuitemradio" data-theme-opt="linen" aria-checked="false">Linen</button>
+        <button role="menuitemradio" data-theme-opt="dark" aria-checked="false">Dark</button>
+        <button role="menuitemradio" data-theme-opt="auto" aria-checked="false">Automatic<small>Matches your device</small></button>
+      </div>
+    </div>
+  </div></header>
+  <main class="wrap">
+    <div class="banner" id="signinBanner" hidden><p>Sign-in expired. Surveys still save here, but won't sync or update until you sign in.</p><button id="signinGo" class="btn primary">Sign in</button></div>
+    <div class="banner" id="installBanner" hidden><p id="installText"></p><button id="installGo" class="btn primary" hidden>Install</button><button id="installX" aria-label="Dismiss">✕</button></div>
+    <div class="row listhead">
+      <div class="lh-title">
+        <h1 class="pg">Surveys</h1>
+        <p class="sub" id="listSub">Saved on this device. Works without a signal.</p>
+      </div>
+      <button class="btn" id="importBtn">Import</button>
+      <button class="btn primary" id="newBtn">+ New survey</button>
+    </div>
+    <p class="syncline" id="syncLine" hidden><span id="syncText"></span> <button type="button" id="syncNowBtn">Sync now</button></p>
+    <form class="form" id="newForm" hidden autocomplete="off">
+      <label class="fl">Site / project name
+        <input class="field" id="nsName" maxlength="90" placeholder="e.g. Zoo — Savanna exhibit" required>
+      </label>
+      <label class="fl">Surveyor
+        <input class="field" id="nsSurveyor" maxlength="60" placeholder="Your name">
+      </label>
+      <div class="choice" role="radiogroup" aria-label="Site plan">
+        <label><input type="radio" name="nsMode" id="nsModePlan" value="plan" checked><span><b>I have a plan</b><small>Load a PDF or image and drop pins on it.</small></span></label>
+        <label><input type="radio" name="nsMode" id="nsModeNoPlan" value="noplan"><span><b>No plan</b><small>Add pins one after another and name each location as you go.</small></span></label>
+      </div>
+      <div class="row"><button class="btn primary" type="submit">Create survey</button><button class="btn" type="button" id="nsCancel">Cancel</button></div>
+    </form>
+    <div class="banner warn" id="expiryBanner" hidden></div>
+    <h2 class="sec" id="mineHead" hidden>My surveys</h2>
+    <div class="slist" id="surveyList"></div>
+    <h2 class="sec" id="teamHead" hidden>Team surveys <span style="font-weight:400;letter-spacing:0;text-transform:none">shared read-only</span></h2>
+    <div class="slist" id="teamList"></div>
+    <div class="row"><button class="btn" id="exportAllBtn" hidden>Export all surveys</button></div>
+    <footer class="colophon">
+      <span class="llmark" role="img" aria-label="Lumber &amp; Light"></span>
+      <div class="foot" id="storageInfo"></div>
+    </footer>
+  </main>
+</div>
+
+<!-- ============ SURVEY ============ -->
+<div id="surveyView" hidden>
+  <header class="topbar"><div class="in">
+    <button class="back" id="backBtn">Surveys</button>
+    <span class="chip" id="netChip2"></span>
+  </div></header>
+  <main class="wrap survey" id="surveyMain">
+    <div class="shead"><div class="stitle">
+      <div class="banner" id="roBanner" hidden></div>
+      <input id="svName" aria-label="Survey name" maxlength="90" placeholder="Name this survey">
+      <div class="meta"><span><b id="cStops">0</b> <span id="cStopsLbl">pins</span></span><span><b id="cPhotos">0</b> photos</span><span id="cIssuesWrap" hidden><b id="cIssues" style="color:var(--issue)">0</b><span id="cIssuesLbl"> issues</span></span><span id="svSurveyor"></span></div>
+    </div>
+    <div class="row">
+      <span class="spacer"></span>
+      <button class="btn dark" id="reportBtn" disabled>Build report</button>
+    </div></div>
+    <div class="leftcol">
+      <section class="panel" id="mapPanel" aria-label="Site plan"></section>
+      <div class="actionbar" id="actionBar"><div class="in"><button class="btn primary" id="addBtn">+ Drop pin</button></div></div>
+    </div>
+    <div class="rightcol">
+    <h2 class="sec">Pins <span style="font-weight:400;letter-spacing:0;text-transform:none">in walk order</span></h2>
+    <div class="stops" id="stopList"></div>
+    <details class="settings" id="settings">
+      <summary>Survey settings</summary>
+      <div class="in">
+        <div class="shareBox" id="shareBox" hidden>
+          <label class="check"><input type="checkbox" id="setPublic"> <span><b>Public</b> · the team can view it, read-only</span></label>
+          <p class="sub" id="keepInfo"></p>
+          <div class="row" id="keepRow" hidden><button class="btn" id="keepBtn">Keep 30 more days</button></div>
+        </div>
+        <div class="ownerOnly">
+        <label class="fl">Surveyor
+          <input class="field" id="setSurveyor" maxlength="60" placeholder="Your name">
+        </label>
+        <label class="check"><input type="checkbox" id="setGps"> Record GPS with each new pin</label>
+        <div class="shset" id="sheetSettings" hidden></div>
+        <div class="row"><button class="btn" id="replaceMap">Replace this sheet</button></div>
+        <p class="sub" id="replaceHint">Only for a cleaner copy of the same drawing. Pins stay where they are.</p>
+        </div>
+        <div class="row"><button class="btn" id="exportBtn">Export survey file</button></div>
+        <p class="sub">Saves everything as one <b>.sitewalk</b> file. To move it to another device, send the file and tap <b>Import</b> there.</p>
+        <div class="row"><button class="btn danger" id="delSurvey">Delete survey</button></div>
+        <p class="sub" id="delHint">Removes everything from this device for good. Share the report first.</p>
+      </div>
+    </details>
+    </div>
+  </main>
+</div>
+
+<input type="file" id="importFile" multiple hidden>
+<input type="file" id="mapFile" accept="image/*,application/pdf,.pdf" hidden>
+<input type="file" id="camFile" accept="image/*" capture="environment" hidden>
+<input type="file" id="libFile" accept="image/*" multiple hidden>
+
+<!-- stop editor -->
+<div class="sheet" id="sheet" hidden role="dialog" aria-label="Pin details">
+  <div class="in">
+    <div class="top">
+      <span class="n" id="sNum">Pin 1</span>
+      <span class="when" id="sWhen"></span>
+      <button class="btn" id="sClose">Done</button>
+    </div>
+    <div class="row photorow">
+      <button class="btn primary" id="sCam">Take photo</button>
+      <button class="btn" id="sLib">Add from library</button>
+      <label class="issuebox" id="sIssueBox"><input type="checkbox" id="sIssue" aria-label="Flag this pin as an issue"><b>Issue</b></label>
+    </div>
+    <div class="status" id="sStatus"></div>
+    <div class="photos" id="sPhotos"></div>
+    <label class="fl">Location
+      <input class="field" id="sZone" maxlength="90" placeholder="e.g. Main viewing deck" autocomplete="off">
+    </label>
+    <div class="zchips" id="sChips"></div>
+    <label class="fl">Notes
+      <textarea class="field" id="sNote" placeholder="Conditions, power, mounting, sightlines…"></textarea>
+    </label>
+    <div class="gps" id="sGps"></div>
+    <details class="dims" id="sDims">
+      <summary><span class="dl">Room dimensions</span><span class="dv" id="sDimSum"></span></summary>
+      <div class="dbody">
+        <div class="g">
+          <label>Width<input class="field" id="sDimW" maxlength="20" autocomplete="off" enterkeyhint="next"></label>
+          <label>Depth<input class="field" id="sDimD" maxlength="20" autocomplete="off" enterkeyhint="next"></label>
+          <label>Ceiling height<input class="field" id="sDimH" maxlength="20" autocomplete="off" enterkeyhint="done"></label>
+        </div>
+        <small class="unit">In feet: 24 or 24' 6"</small>
+      </div>
+    </details>
+    <span class="saved" id="sSaved"></span>
+    <div class="row">
+      <button class="btn" id="sMove" hidden>Move pin</button>
+      <span class="spacer"></span>
+      <button class="btn danger" id="sDel">Delete pin</button>
+    </div>
+  </div>
+</div>
+
+<div class="menu cardmenu" id="cardMenu" role="menu" aria-label="Survey actions" hidden>
+  <div class="menuhead" id="cardMenuName"></div>
+  <button role="menuitem" data-act="open">Open<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6"/></svg></button>
+  <button role="menuitem" data-act="share">Share<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5M5 12v8h14v-8"/></svg></button>
+  <button role="menuitem" data-act="options">Survey options<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8M16 5v4M10 15v4"/></svg></button>
+</div>
+<div class="cardscrim" id="cardScrim" hidden></div>
+<div class="lightbox" id="lb" hidden>
+  <div class="bar">
+    <span id="lbCap"></span>
+    <span class="row"><button class="btn" id="lbArrow">↗ Arrow</button><button class="btn" id="lbUndo" disabled>Undo arrow</button><button class="btn danger" id="lbDel">Remove</button><button class="btn" id="lbClose">Close</button></span>
+  </div>
+  <div class="pic" id="lbPic"><div class="stage" id="lbStage"><img id="lbImg" alt="" draggable="false"><svg id="lbMarks" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="none"></svg></div></div>
+  <input class="lbname" id="lbName" maxlength="80" placeholder="Photo name (optional)" autocomplete="off" enterkeyhint="done">
+  <div class="hintz" id="lbHint">Pinch or double-tap to zoom</div>
+</div>
+
+<div class="modal" id="ready" hidden role="dialog" aria-label="Report ready">
+  <div class="card">
+    <h3 id="readyTitle">Report ready</h3>
+    <p id="readyInfo"></p>
+    <div class="row">
+      <button class="btn primary" id="readyShare">Share…</button>
+      <button class="btn" id="readySave">Save / open</button>
+      <button class="btn" id="readyNext" hidden>Next batch</button>
+      <span class="spacer"></span>
+      <button class="btn" id="readyClose">Close</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="impAsk" hidden role="dialog" aria-label="Survey already on this device">
+  <div class="card">
+    <h3>Already on this device</h3>
+    <p id="impAskInfo"></p>
+    <div class="row">
+      <button class="btn primary" id="impReplace">Replace</button>
+      <button class="btn" id="impCopy">Keep both</button>
+      <span class="spacer"></span>
+      <button class="btn" id="impCancel">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+
+<script src="vendor/pdf.min.js"></script>
+<script src="vendor/jspdf.umd.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

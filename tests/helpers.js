@@ -1,9 +1,11 @@
 // Shared steps for the end-to-end tests. Each test gets a fresh browser profile, so it starts with no surveys.
 import { test as base, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import { startServer } from './serve.js';
+import { defaultMounts, startServer } from './serve.js';
 
 export { expect };
+/** What the tests expect of the brand under test (playwright.config.js → metadata): name, path, storage names. */
+export const brandOf = (testInfo = base.info()) => testInfo.project.metadata;
 export const PLAN_PNG = 'icons/icon-512.png';
 export const PHOTO_A = 'icons/icon-192.png';
 export const PHOTO_B = 'icons/apple-touch-icon.png';
@@ -24,7 +26,7 @@ export const test = base.extend({
     /* Once a test has stopped its own server, WebKit (in Playwright) reports each request that can't connect as an
        uncaught error, even when the app catches it. Those are left out; any other error still fails the test. */
     const stoppedAt = testInfo.annotations.find(a => a.type === 'site stopped')?.description;
-    if (stoppedAt && testInfo.project.name === 'webkit') {
+    if (stoppedAt && testInfo.project.use.browserName === 'webkit') {
       const host = new URL(stoppedAt).host;   // the errors name the address that refused, e.g. "…localhost:43463/api/me…"
       const isNoise = m => m === 'TypeError: Load failed' || m.includes(host + '/');
       for (let i = errors.length - 1; i >= 0; i--) if (isNoise(errors[i])) consoleLog.push('[ignored page error] ' + errors.splice(i, 1)[0]);
@@ -35,11 +37,12 @@ export const test = base.extend({
     }
     expect(errors, 'uncaught errors in the app').toEqual([]);
   },
-  /* A copy of the site on its own server, for offline tests: go there, wait for Ready, then stop() it. With the
+  /* A copy of the site (of the brand under test) on its own server, for offline tests: go there, wait for Ready, then stop() it. With the
      server gone, everything has to come from the phone's offline cache, as on a site with no signal. (Playwright's
      own offline switch doesn't work for this in WebKit.) */
   ownServer: async ({}, use, testInfo) => {
-    const server = await startServer(0);
+    const mounts = defaultMounts();
+    const server = await startServer(0, mounts);
     const sockets = new Set();
     server.on('connection', s => { sockets.add(s); s.on('close', () => sockets.delete(s)); });
     let stopped = false;
@@ -47,9 +50,10 @@ export const test = base.extend({
       if (stopped) return res();
       stopped = true; server.close(() => res()); for (const s of sockets) s.destroy();
     });
-    const url = `http://localhost:${server.address().port}/`;
+    const origin = `http://localhost:${server.address().port}`, url = origin + brandOf(testInfo).path;
     const stop = () => { testInfo.annotations.push({ type: 'site stopped', description: url }); return close(); };
-    await use({ url, stop });
+    /* mounts: what each web path serves (see tests/serve.js); change it to put another version in place */
+    await use({ url, origin, mounts, stop });
     await close();
   },
 });
@@ -153,7 +157,7 @@ export async function exportSurvey(page) {
 export async function readPdf(page, bytes) {
   return page.evaluate(async (b64) => {
     const data = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
-    const { openPdf, closePdf } = await import('/js/pdfjs.js');
+    const { openPdf, closePdf } = await import(new URL('js/pdfjs.js', location.href).href);
     const pdf = await openPdf(data);
     const pages = [];
     for (let i = 1; i <= pdf.numPages; i++) {
