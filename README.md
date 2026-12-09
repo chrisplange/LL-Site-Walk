@@ -107,7 +107,7 @@ If you change the helper's code, paste the new `drive-worker/worker.js` into **E
 
 ### Step 3: Turn it on in the app
 
-Put the Worker's address in `DRIVE_WORKER` near the top of `app.js`, then change `VERSION` in `sw.js` and publish. Without the helper, put the client ID in `DRIVE_CLIENT_ID` instead. Neither value is a secret. Until one of them is filled in, the Google Drive option doesn't appear in the app.
+Put the Worker's address in `DRIVE_WORKER` (Observer uses `https://observer-drive.chrisplange.workers.dev`) near the top of `app.js`, then change `VERSION` in `sw.js` and publish. Without the helper, put the client ID in `DRIVE_CLIENT_ID` instead. Neither value is a secret. Until one of them is filled in, the Google Drive option doesn't appear in the app.
 
 To remove the app's access later from Google's side, use **Security → Third-party connections** in your Google Account; the app then shows **Reconnect**.
 

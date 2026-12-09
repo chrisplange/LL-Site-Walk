@@ -3,12 +3,12 @@
    Everything is saved on the device first (IndexedDB), so it works with no signal. When the app is hosted with
    its sync server (_worker.js on Cloudflare), surveys also sync to the signed-in person's account. */
 
-const APP_VERSION = '2.11.1';
+const APP_VERSION = '2.12.0';
 /* Report header/footer text. Set `site` to a web address to show it in the footer. */
 /* Google Drive backup (see README → Google Drive backup). Empty = feature off.
    DRIVE_WORKER: the Cloudflare Worker's address (sign in once, never expires). Or, without a worker,
    DRIVE_CLIENT_ID: the OAuth client ID alone (sign in again each hour). The worker wins if both are set. */
-const DRIVE_WORKER = '';
+const DRIVE_WORKER = 'https://observer-drive.chrisplange.workers.dev';
 const DRIVE_CLIENT_ID = '';
 const BRAND = { name: 'Observer', tagline: 'Site survey report', site: '', logo: 'brand/ll-logo.svg' };
 
