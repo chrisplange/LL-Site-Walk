@@ -134,9 +134,14 @@ async function saveReady(page) {
 
 /** Builds the report for the open survey and returns the PDF. */
 export async function buildReport(page) {
+  // A spinner while it builds… (watched from before the tap: a small report can be ready before a check after it)
+  await page.locator('#reportBtn').evaluate(b => {
+    window.__sawBusy = false;
+    new MutationObserver((_, o) => { if (b.getAttribute('aria-busy') === 'true') { window.__sawBusy = true; o.disconnect(); } }).observe(b, { attributes: true });
+  });
   await page.click('#reportBtn');
-  await expect(page.locator('#reportBtn')).toHaveAttribute('aria-busy', 'true');    // a spinner while it builds…
   await expect(page.locator('#readyTitle')).toHaveText('Report ready', { timeout: 60_000 });
+  expect(await page.evaluate(() => window.__sawBusy), 'the share button showed a spinner while building').toBe(true);
   await expect(page.locator('#reportBtn')).not.toHaveAttribute('aria-busy');        // …and the share icon again once it's done
   return saveReady(page);
 }

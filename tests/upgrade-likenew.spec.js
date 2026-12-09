@@ -175,3 +175,50 @@ test('LikeNew 1.4.1 updates to this version with every survey and setting intact
   await page.locator('.stab[data-id]').nth(1).click();
   await expect(page.locator('#mapInner .pin')).toHaveText(['2']);
 });
+
+// A phone still on 1.4.1 (before it updates itself) can get a pin with labels from a newer phone, by sync or backup.
+// 1.4.1 only knows arrows (p.marks); labels are kept apart (p.labels) so it leaves them alone, even when its
+// "Undo arrow" is used, and they are all still there once it has updated.
+test('LikeNew 1.4.1 leaves labels from a newer version alone', async ({ page, ownServer }) => {
+  test.skip(brandOf().brand !== 'likenew', 'LikeNew only');
+  test.setTimeout(120_000);
+  const site = ownServer.url;
+  ownServer.mounts['/likenew/'] = [OLD, ROOT];
+  await openApp(page, site);
+  await expect(page.locator('#storageInfo')).toContainText('v1.4.1');
+  await newSurvey(page, 'Reptile house', { plan: false });
+  await addPinNoPlan(page);
+  await fillPin(page, { location: 'Vivarium', photos: [PHOTO_A] });
+  // In 1.4.1: one arrow on the photo
+  await page.click('#sPhotos button');
+  await page.click('#lbArrow');
+  const b = await page.locator('#lbImg').boundingBox();
+  await page.mouse.move(b.x + b.width * 0.2, b.y + b.height * 0.8); await page.mouse.down();
+  await page.mouse.move(b.x + b.width * 0.6, b.y + b.height * 0.4, { steps: 6 }); await page.mouse.up();
+  await page.click('#lbClose');
+  await closePin(page);
+  // A newer phone adds a label to the same photo (arriving as the whole pin, as sync and backup send it)
+  const label = { t: 'text', x: 0.5, y: 0.2, s: 0.06, text: 'Heat lamp', c: 'yellow' };
+  const edit = (fn, arg) => page.evaluate(([src, a]) => new Promise((res, rej) => {
+    const r = indexedDB.open('likenew');
+    r.onerror = () => rej(r.error);
+    r.onsuccess = () => {
+      const st = r.result.transaction('stops', 'readwrite').objectStore('stops'), q = st.getAll();
+      q.onsuccess = () => { const p = q.result[0]; const out = new Function('p', 'a', src)(p, a); st.put(p).onsuccess = () => res(out); };
+    };
+  }), [fn, arg]);
+  await edit('p.labels = { [p.photos[0]]: [a] };', label);
+  await page.reload();
+  await expect(page.locator('#surveyList')).toContainText('Reptile house');
+  await page.locator('#surveyList .card, #surveyList [data-id]').first().click();
+  await page.locator('#stopList .stop').first().click();
+  await page.click('#sPhotos button');
+  await expect(page.locator('#lbUndo')).toBeEnabled();
+  await page.click('#lbUndo');                                  // 1.4.1's "Undo arrow": takes the arrow, not the label
+  await expect(page.locator('#lbUndo')).toBeDisabled();
+  await page.click('#lbClose');
+  await closePin(page);
+  const after = await edit('return { marks: p.marks || null, labels: p.labels };');
+  expect(Object.values(after.marks || {}).flat()).toEqual([]);
+  expect(Object.values(after.labels)).toEqual([[label]]);
+});

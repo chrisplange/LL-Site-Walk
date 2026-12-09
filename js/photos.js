@@ -40,11 +40,12 @@ async function addPhotos(files) {
 let lbIdx = 0;
 function openLightbox(i) {
   const p = sel(); if (!p) return; lbIdx = i;
+  $('lbImg').removeAttribute('src'); // until this photo loads: no marks sized to the last one
   lbZoomReset(); setMarkup(false);
   MK.list = clone(photoMarks(p, p.photos[i])); MK.undo = []; MK.redo = []; MK.sel = -1;
   $('lbMarks').innerHTML = '';
   appear($('lb'));
-  blobURL(p.photos[i]).then(u => { const im = $('lbImg'); if (im.getAttribute('src') !== u) im.src = u; else lbFit(); });
+  blobURL(p.photos[i]).then(u => { if (lbIdx === i && sel() === p) $('lbImg').src = u; });
   $('lbCap').textContent = `Pin ${p.n} · ${i + 1} of ${p.photos.length}`;
   renderMarks();
   $('lbName').value = photoName(p, p.photos[i]);
@@ -70,7 +71,7 @@ function lbFit() {
    drawing them as nothing or removing them with their "Undo arrow". Labels are always drawn above arrows.
    In markup mode: drag on the photo to draw an arrow (a tap with nothing selected drops a quick one); tap a mark to select it;
    drag it to move it; drag its dots to resize it; + Text adds a label. Every change can be undone and redone. ---- */
-const MK = { on: false, list: [], sel: -1, drag: null, undo: [], redo: [], typing: false, colour: 'red', kb: false };
+const MK = { on: false, list: [], sel: -1, drag: null, undo: [], redo: [], typing: false, colour: 'red', kb: false, nudge: null };
 /* The colours on offer, as in iOS Markup. Light ones get a dark outline, the rest a white one, so each reads on any photo. */
 const COLOURS = [
   { k: 'red', v: '#E5372B', name: 'Red' }, { k: 'yellow', v: '#FFD60A', name: 'Yellow', light: true }, { k: 'green', v: '#30B94D', name: 'Green' },
@@ -166,7 +167,8 @@ function renderTools() {
   if (showText && document.activeElement !== ti) ti.value = m.text;
   const h = $('lbHint');
   h.textContent = !MK.on ? 'Pinch or double-tap to zoom'
-    : MK.kb ? (m ? 'Arrow keys move it · + and − resize · [ and ] pick another · Delete removes' : '[ and ] pick a mark · A adds an arrow · T adds a label')
+    : MK.kb ? (m ? (isText(m) ? 'Arrow keys move it · + and − resize · [ ] pick another · Delete removes' : 'Arrow keys move it · Option+arrows turn it · + and − resize · [ ] pick another')
+      : '[ and ] pick a mark · A adds an arrow · T adds a label')
     : !m ? (MK.list.length ? 'Drag to draw an arrow · tap a mark to change it' : 'Drag from the start of the arrow to what it points at')
     : isText(m) ? 'Drag to move · drag the dot to resize' : 'Drag to move · drag a dot to resize or turn';
 }
@@ -192,6 +194,7 @@ function setMarkup(on) {
   MK.on = on; MK.sel = -1; MK.drag = null; MK.typing = false;
   showColours(false);
   $('lb').classList.toggle('marking', on);
+  if (on) $('lbPic').tabIndex = 0; else { if (document.activeElement === $('lbPic')) $('lbPic').blur(); $('lbPic').removeAttribute('tabindex'); }
   renderMarks();
 }
 /* A text label left empty disappears when it is let go */
@@ -202,6 +205,8 @@ function dropEmptyText() {
 /* Before any action: finish typing (on iPhone, tapping a button leaves the keyboard up), close the colours, and drop a
    label left empty. Callers work out indices only after this, as it can remove a label. */
 function settle() {
+  if (MK.drag) mkCancel(); // e.g. a toolbar button pressed from the keyboard in the middle of a drag
+  flushNudge();
   showColours(false);
   if (document.activeElement === $('mkTextIn')) $('mkTextIn').blur(); // runs doneTyping, which saves the typing as one undo step
   dropEmptyText();
@@ -316,15 +321,14 @@ function viewCentre() { const box = $('lbPic').getBoundingClientRect(); return l
 /* Red is stored as no colour, so marks read the same in versions from before colours */
 function withColour(m) { if (MK.colour !== 'red') m.c = MK.colour; return m; }
 function showColours(on) {
+  if (!on && $('mkColours').contains(document.activeElement)) $('mkColour').focus(); // not left on a hidden button
   $('mkColours').hidden = !on; $('mkColour').setAttribute('aria-expanded', String(on));
   if (on) ($('mkColours').querySelector('[aria-pressed="true"]') || $('mkColours').querySelector('button')).focus();
 }
 /* A colour picked: it is used for the next marks, and the selected mark (if any) takes it too */
 function pickColour(k) {
-  const back = $('mkColours').contains(document.activeElement);
   MK.colour = k; ls.set('markup.colour', k);
   showColours(false);
-  if (back) $('mkColour').focus(); // not left on a hidden button
   const m = MK.list[MK.sel];
   if (m && colourOf(m).k !== k) {
     const before = clone(MK.list);
@@ -360,6 +364,7 @@ function undoRedo(dir) {
 }
 function deleteSel() {
   const m = MK.list[MK.sel]; if (!m) return;
+  if (document.activeElement === $('mkDel')) $('lbPic').focus(); // the button is about to be disabled: keep the keyboard on the photo
   settle();
   const i = MK.list.indexOf(m); if (i < 0) { MK.sel = -1; renderMarks(); return; } // an emptied label: already gone
   const before = clone(MK.list);
@@ -380,18 +385,31 @@ function keyEdit(e) {
   const step = e.shiftKey ? 0.05 : 0.01, mv = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[k];
   const grow = k === '+' || k === '=' ? 1.1 : k === '-' || k === '_' ? 1 / 1.1 : 0;
   if (!mv && !grow) return false;
-  settle();
-  const before = clone(MK.list), i = MK.list.indexOf(m); if (i < 0) return true;
+  if (!MK.nudge) { settle(); MK.nudge = { before: clone(MK.list), t: 0 }; } // a run of presses (or a held key) is one undo step
+  const i = MK.list.indexOf(m); if (i < 0) return true;
   if (isText(m)) {
     if (mv) { m.x = r4(clamp01(m.x + mv[0])); m.y = r4(clamp01(m.y + mv[1])); }
     else m.s = r4(Math.max(TEXT_MIN, Math.min(TEXT_MAX, m.s * grow)));
     renderMarks(); fitText(i);
-  } else if (mv) {
+  } else if (mv && e.altKey) Object.assign(m, { x2: r4(clamp01(m.x2 + mv[0])), y2: r4(clamp01(m.y2 + mv[1])) }); // Option/Alt: the tip only, to turn it
+  else if (mv) {
     const du = Math.max(-Math.min(m.x1, m.x2), Math.min(1 - Math.max(m.x1, m.x2), mv[0])), dv = Math.max(-Math.min(m.y1, m.y2), Math.min(1 - Math.max(m.y1, m.y2), mv[1]));
     Object.assign(m, { x1: r4(m.x1 + du), y1: r4(m.y1 + dv), x2: r4(m.x2 + du), y2: r4(m.y2 + dv) });
-  } else Object.assign(m, { x2: r4(clamp01(m.x1 + (m.x2 - m.x1) * grow)), y2: r4(clamp01(m.y1 + (m.y2 - m.y1) * grow)) }); // longer or shorter, from its tail
-  commit(before);
+  } else { // longer or shorter from its tail, keeping its direction, never so short it can't be seen or past the edge
+    const ar = vb().H / 1000, dx = m.x2 - m.x1, dy = m.y2 - m.y1, len = Math.hypot(dx, dy * ar) || 1e-6;
+    let f = Math.max(grow, 0.03 / len);
+    for (const [p0, d] of [[m.x1, dx], [m.y1, dy]]) if (d) { const lim = ((d > 0 ? 1 : 0) - p0) / d; if (lim > 0) f = Math.min(f, lim); } // the tip stops at the edge
+    Object.assign(m, { x2: r4(m.x1 + dx * f), y2: r4(m.y1 + dy * f) });
+  }
+  renderMarks();
+  clearTimeout(MK.nudge.t); MK.nudge.t = setTimeout(flushNudge, 500);
   return true;
+}
+/* Saves a run of keyboard nudges as one undo step (if anything moved) */
+function flushNudge() {
+  const n = MK.nudge; if (!n) return;
+  clearTimeout(n.t); MK.nudge = null;
+  if (JSON.stringify(n.before) !== JSON.stringify(MK.list)) commit(n.before);
 }
 
 /* Photo viewer zoom: pinch, one-finger pan while zoomed, double-tap, ctrl/trackpad pinch on desktop */
@@ -446,6 +464,7 @@ function start() {
   $('mkDel').onclick = deleteSel;
   MK.colour = COLOURS.some(c => c.k === ls.get('markup.colour', '')) ? ls.get('markup.colour', '') : 'red';
   $('mkColours').innerHTML = COLOURS.map(c => `<button type="button" aria-pressed="false" data-c="${c.k}" aria-label="${c.name}" title="${c.name}" style="--sw:${c.v}"></button>`).join('');
+  $('mkColours').addEventListener('focusout', e => { if (!$('mkColours').hidden && !e.relatedTarget?.closest?.('.mkcol') && e.relatedTarget) showColours(false); });
   $('mkColour').onclick = () => {
     const open = $('mkColours').hidden;
     if (document.activeElement === $('mkTextIn')) $('mkTextIn').blur(); // finish typing first, so a recolour is its own undo step
@@ -471,15 +490,16 @@ function start() {
     commit(before);
   };
   ti.addEventListener('blur', doneTyping);
-  ti.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); ti.blur(); } });
+  /* Enter (or Escape) ends the typing; the keyboard goes back to the photo, so [ ] and the arrow keys carry on working */
+  ti.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); $('lbPic').focus(); } });
   document.addEventListener('keydown', e => {
     if (!MK.on || $('lb').hidden || e.target === ti || e.target === $('lbName') || $('mkColours').contains(e.target)) return;
-    if (MK.drag) { if (e.key === 'Escape') { e.preventDefault(); mkCancel(); } return; } // nothing else mid-drag
+    if (MK.drag) { e.preventDefault(); if (e.key === 'Escape') mkCancel(); return; } // nothing else mid-drag (not even Enter on a button)
     if ((e.key === 'Backspace' || e.key === 'Delete') && MK.sel >= 0) { e.preventDefault(); deleteSel(); }
     else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undoRedo(e.shiftKey ? 'redo' : 'undo'); }
     else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); undoRedo('redo'); }
     else if (e.key === 'Escape') { e.preventDefault(); if (MK.sel >= 0) { settle(); select(-1); } else setMarkup(false); }
-    else if (e.target === $('lbPic') && !e.metaKey && !e.ctrlKey && !e.altKey && keyEdit(e)) e.preventDefault();
+    else if (e.target === $('lbPic') && !e.metaKey && !e.ctrlKey && keyEdit(e)) e.preventDefault();
   });
   $('lbPic').addEventListener('focus', () => { MK.kb = true; renderTools(); });
   $('lbPic').addEventListener('blur', () => { MK.kb = false; renderTools(); });

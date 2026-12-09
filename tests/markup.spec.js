@@ -2,14 +2,18 @@
 // undone and redone, and that are saved with the pin. The header stays the same height throughout.
 import { test, expect, brandOf, openApp, newSurvey, addPinNoPlan, fillPin, closePin, buildReport, PHOTO_A } from './helpers.js';
 
+/** Opens the pin's first photo and waits for it to load (marks are drawn once it has) */
+async function reopenPhoto(page) {
+  await page.click('#sPhotos button');
+  await expect(page.locator('#lb')).toBeVisible();
+  await expect.poll(() => page.locator('#lbImg').evaluate(i => i.complete && i.naturalWidth)).toBeGreaterThan(0);
+}
 async function openPhoto(page) {
   await openApp(page);
   await newSurvey(page, 'Markup', { plan: false });
   await addPinNoPlan(page);
   await fillPin(page, { location: 'Plant room', photos: [PHOTO_A] });
-  await page.click('#sPhotos button');
-  await expect(page.locator('#lb')).toBeVisible();
-  await expect.poll(() => page.locator('#lbImg').evaluate(i => i.naturalWidth)).toBeGreaterThan(0);
+  await reopenPhoto(page);
 }
 /** A point on the photo, fx/fy from 0 to 1 */
 async function at(page, fx, fy) {
@@ -72,7 +76,7 @@ test('draw, move, resize, undo and redo an arrow, without the header changing si
   expect(await headerHeight(page)).toBe(h);
   await page.click('#lbClose');
   await expect(page.locator('#sPhotos .mk')).toBeVisible();
-  await page.click('#sPhotos button');
+  await reopenPhoto(page);
   expect((await marks(page))[0].x2).toBeCloseTo(900, -1);
 });
 
@@ -151,7 +155,7 @@ test('colours: new marks take the chosen colour, a selected mark can be recolour
 
   // Saved, and the next photo starts with the last colour picked (blue).
   await page.click('#mkDone'); await page.click('#lbClose');
-  await page.click('#sPhotos button');
+  await reopenPhoto(page);
   expect(await fills(page)).toEqual(['#E5372B', '#FFD60A', '#FFD60A']);
   await page.click('#lbMarkup');
   await expect(page.locator('#mkColour')).toHaveAttribute('aria-label', 'Colour: Blue');
@@ -298,4 +302,48 @@ test('touch: draw with a finger; a second finger stops the drag and puts it back
   await expect(page.locator('#mkUndo')).toBeEnabled();
   await page.click('#mkUndo');
   expect(await marks(page)).toEqual([]);                                      // only the drawing was an undo step
+});
+
+test('keyboard, continued: typing hands back to the photo, nudges are one undo step, arrows turn and never vanish', async ({ page }) => {
+  await openPhoto(page);
+  await expect(page.locator('#lbPic')).not.toHaveAttribute('tabindex');        // no tab stop on the photo outside Markup
+  await page.click('#lbMarkup');
+  await page.focus('#lbPic');
+  await page.keyboard.press('t'); await page.keyboard.type('Vent'); await page.keyboard.press('Enter');
+  await expect(page.locator('#lbPic')).toBeFocused();                           // so the keys below still work
+  await page.keyboard.press('a');
+  const arrow = async () => (await marks(page)).find(m => m.x1 !== undefined);   // drawn below the label
+  const start = await arrow();
+  for (let i = 0; i < 8; i++) await page.keyboard.press('ArrowRight');           // a run of presses…
+  await page.keyboard.press('Alt+ArrowUp');                                      // …and the tip turned up
+  const moved = await arrow();
+  expect(moved.x1).toBeCloseTo(start.x1 + 80, -1);
+  expect(moved.y2).toBeCloseTo(start.y2 - 10, -1); expect(moved.y1).toBeCloseTo(start.y1, -1);
+  await page.click('#mkUndo');                                                   // …is one undo step
+  expect(await arrow()).toEqual(start);
+  await page.focus('#lbPic'); await page.keyboard.press(']');                     // the first mark: the arrow
+  for (let i = 0; i < 80; i++) await page.keyboard.press('-');                  // as short as it goes: still an arrow you can see
+  const a = await arrow();
+  expect(Math.hypot(a.x2 - a.x1, (a.y2 - a.y1))).toBeGreaterThan(25);
+  for (let i = 0; i < 3; i++) await page.keyboard.press('+');
+  const b = await arrow();
+  expect(Math.hypot(b.x2 - b.x1, b.y2 - b.y1)).toBeGreaterThan(Math.hypot(a.x2 - a.x1, a.y2 - a.y1) * 1.2);
+});
+
+test('a toolbar button pressed from the keyboard mid-drag, and closing the colours from the photo, are handled', async ({ page }) => {
+  await openPhoto(page);
+  await page.click('#lbMarkup');
+  await drag(page, await at(page, 0.1, 0.9), await at(page, 0.4, 0.5));
+  await page.click('#mkUndo'); await page.focus('#mkRedo');
+  const p0 = await at(page, 0.5, 0.9), p1 = await at(page, 0.8, 0.5);
+  await page.mouse.move(p0.x, p0.y); await page.mouse.down(); await page.mouse.move(p1.x, p1.y, { steps: 4 });
+  await page.keyboard.press('Enter');                                            // ignored while drawing
+  await page.mouse.move(p1.x + 10, p1.y, { steps: 2 }); await page.mouse.up();
+  expect(await marks(page)).toHaveLength(1);                                      // just the new arrow: redo didn't run mid-drag
+  // Colours open, then a tap on the photo closes them: the keyboard is back on the colour button, not a hidden swatch.
+  await page.click('#mkColour');
+  await expect(page.locator('#mkColours [aria-pressed="true"]')).toBeFocused();
+  await page.mouse.click(...Object.values(await at(page, 0.5, 0.2)));
+  await expect(page.locator('#mkColours')).toBeHidden();
+  expect(await page.evaluate(() => document.activeElement.closest('#mkColours'))).toBeNull();
 });
