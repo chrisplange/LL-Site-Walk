@@ -75,6 +75,7 @@ const change = {
     t = once('index.html', t, "var KEY = 'observer.theme'", `var KEY = ${JSON.stringify(conf.themeKey).replace(/"/g, "'")}`);
     return t;
   },
+  'guide.html': (t) => once('guide.html', t, "var KEY = 'observer.theme'", `var KEY = ${JSON.stringify(conf.themeKey).replace(/"/g, "'")}`),
   'manifest.webmanifest': (t) => JSON.stringify({ ...JSON.parse(t), ...conf.manifest }, null, 2) + '\n',
   'sw.js': (t) => once('sw.js', t, "const VERSION = 'observer-", `const VERSION = '${conf.cachePrefix}-`),
 };
