@@ -1,6 +1,7 @@
 // Shared steps for the end-to-end tests. Each test gets a fresh browser profile, so it starts with no surveys.
 import { test as base, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
+import { startServer } from './serve.js';
 
 export { expect };
 export const PLAN_PNG = 'icons/icon-512.png';
@@ -26,11 +27,23 @@ export const test = base.extend({
     }
     expect(errors, 'uncaught errors in the app').toEqual([]);
   },
+  /* A copy of the site on its own server, for offline tests: go there, wait for Ready, then stop() it. With the
+     server gone, everything has to come from the phone's offline cache, as on a site with no signal. (Playwright's
+     own offline switch doesn't work for this in WebKit.) */
+  ownServer: async ({}, use) => {
+    const server = await startServer(0);
+    const sockets = new Set();
+    server.on('connection', s => { sockets.add(s); s.on('close', () => sockets.delete(s)); });
+    let stopped = false;
+    const stop = () => new Promise(res => { if (stopped) return res(); stopped = true; server.close(() => res()); for (const s of sockets) s.destroy(); });
+    await use({ url: `http://localhost:${server.address().port}/`, stop });
+    await stop();
+  },
 });
 
-/** Opens the app and waits until the Surveys screen has loaded from storage. */
-export async function openApp(page) {
-  await page.goto('./');
+/** Opens the app (at `url`, or the test server) and waits until the Surveys screen has loaded from storage. */
+export async function openApp(page, url = './') {
+  await page.goto(url);
   await expect(page.locator('#surveyList')).not.toBeEmpty();
 }
 

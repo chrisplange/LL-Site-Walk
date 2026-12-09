@@ -187,7 +187,7 @@ The tests drive the app in real browsers through Playwright, each one twice: in 
 
 | File | What it checks |
 |---|---|
-| `tests/app.spec.js` | The app opens; every file is listed in `sw.js` and saved for offline use; it opens again with no signal (Chromium only: Playwright's WebKit can't simulate that) |
+| `tests/app.spec.js` | The app opens; every file is listed in `sw.js` and saved for offline use; it opens again once the site can't be reached (the test stops its own copy of the server) |
 | `tests/survey.spec.js` | Plan and no-plan surveys; dropping pins where you tap; photos; multi-page PDF plans with pins on each sheet; scanned PDF plans (JPEG 2000 and fax images), also with no signal; zooming past 8× on PDF sheets; everything still there after closing the app |
 | `tests/report.spec.js` | The PDF report contains the survey, its pins, notes, room dimensions and the Issues list |
 | `tests/files.spec.js` | Exporting a `.sitewalk` file and importing it back with photos intact; importing a survey that's already there; refusing a file that isn't a survey |

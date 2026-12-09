@@ -85,11 +85,11 @@ test('a multi-page PDF plan: pick sheets, and each pin stays on its own sheet', 
   await expect(page.locator('#zLbl')).toHaveText(/^(1[1-9]|[2-9]\d)(\.\d)?×$/);
 });
 
-for (const offline of [false, true]) test(`a scanned PDF plan: JPEG 2000 and fax-compressed images show on the plan${offline ? ', with no signal' : ''}`, async ({ page, context }) => {
-  await openApp(page);
+for (const offline of [false, true]) test(`a scanned PDF plan: JPEG 2000 and fax-compressed images show on the plan${offline ? ', with no signal' : ''}`, async ({ page, ownServer }) => {
+  await openApp(page, offline ? ownServer.url : './');
   if (offline) {   // pdf.js, its worker and its image decoders must all come from the offline cache
     await expect(page.locator('#netChip')).toHaveText('Ready', { timeout: 15_000 });
-    await context.setOffline(true);
+    await ownServer.stop();
   }
   await newSurvey(page, 'Old drawings');
   await page.setInputFiles('#mapFile', PLAN_PDF_SCANNED);
