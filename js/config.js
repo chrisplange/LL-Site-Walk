@@ -1,6 +1,6 @@
 /* Observer: Settings to edit per deployment: version, Drive helper, report branding. */
 
-const APP_VERSION = '2.13.1';
+const APP_VERSION = '2.14.0';
 /* Report header/footer text. Set `site` to a web address to show it in the footer. */
 /* Google Drive backup (see README → Google Drive backup). Empty = feature off.
    DRIVE_WORKER: the Cloudflare Worker's address (sign in once, never expires). Or, without a worker,

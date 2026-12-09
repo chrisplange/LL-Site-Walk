@@ -5,6 +5,7 @@ import { S } from './state.js';
 import { curSheet } from './sheets.js';
 import { cancelPinDrag, finishMove, pinDragged } from './plan.js';
 import { createStop } from './stops.js';
+import { closePdf, openPdf } from './pdfjs.js';
 
 /* ---------------- sharp zoom ----------------
    Each sheet is stored as a picture (about 4,000 px across) for the overview. Sheets loaded from a PDF also keep
@@ -17,19 +18,19 @@ function scheduleDetail() { clearTimeout(DETAIL.t); DETAIL.t = setTimeout(render
 async function sheetPdfPage(sh) {
   let d = DETAIL.docs.get(sh.pdfId);
   if (!d) {
-    for (const [k, v] of DETAIL.docs) { v.then(x => x.destroy()).catch(() => {}); DETAIL.docs.delete(k); } // keep one open
-    d = idb.get('blobs', sh.pdfId).then(r => { if (!r) throw new Error('missing'); return pdfjsLib.getDocument({ data: new Uint8Array(r.buf.slice(0)) }).promise; });
+    for (const [k, v] of DETAIL.docs) { v.then(closePdf).catch(() => {}); DETAIL.docs.delete(k); } // keep one open
+    d = idb.get('blobs', sh.pdfId).then(r => { if (!r) throw new Error('missing'); return openPdf(new Uint8Array(r.buf.slice(0))); });
     DETAIL.docs.set(sh.pdfId, d);
     d.catch(() => DETAIL.docs.delete(sh.pdfId));
   }
   return (await d).getPage(sh.pdfPage || 1);
 }
-function closeDetailDocs() { for (const v of DETAIL.docs.values()) v.then(x => x.destroy()).catch(() => {}); DETAIL.docs.clear(); }
+function closeDetailDocs() { for (const v of DETAIL.docs.values()) v.then(closePdf).catch(() => {}); DETAIL.docs.clear(); }
 async function renderDetail() {
   const gen = ++DETAIL.gen;
   const sh = S.cur && curSheet(), inner = $('mapInner'), sc = $('mapScroll');
   const old = inner && inner.querySelector('canvas.detail');
-  if (!sh || !sh.pdfId || !inner || !sc || !window.pdfjsLib || $('mapPanel').dataset.mode !== 'map') { dropCanvas(old); return; }
+  if (!sh || !sh.pdfId || !inner || !sc || $('mapPanel').dataset.mode !== 'map') { dropCanvas(old); return; }
   if (old && old.dataset.sheet !== sh.id) dropCanvas(old);
   const ir = inner.getBoundingClientRect(), sr = sc.getBoundingClientRect();
   const iw = ir.width, ih = ir.height, dpr = Math.min(window.devicePixelRatio || 1, 3);

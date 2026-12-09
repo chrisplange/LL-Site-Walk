@@ -7,6 +7,9 @@ export const PLAN_PNG = 'icons/icon-512.png';
 export const PHOTO_A = 'icons/icon-192.png';
 export const PHOTO_B = 'icons/apple-touch-icon.png';
 export const PLAN_PDF_3_PAGES = 'tests/fixtures/plans-3-pages.pdf';   // sheets labelled Level 1, Level 2, Roof
+/* One page, as in a scanned drawing: a JPEG 2000 colour image on the left (red block on blue) and a CCITT fax
+   black-and-white image on the right (black block on white). pdf.js decodes both with its WebAssembly decoders. */
+export const PLAN_PDF_SCANNED = 'tests/fixtures/plan-scanned-images.pdf';
 
 /* `page` fails the test on any uncaught error in the app, the most common sign of a broken change. */
 export const test = base.extend({
@@ -117,13 +120,24 @@ export async function exportSurvey(page) {
 export async function readPdf(page, bytes) {
   return page.evaluate(async (b64) => {
     const data = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
-    const pdf = await pdfjsLib.getDocument({ data }).promise;
+    const { openPdf, closePdf } = await import('/js/pdfjs.js');
+    const pdf = await openPdf(data);
     const pages = [];
     for (let i = 1; i <= pdf.numPages; i++) {
       const content = await (await pdf.getPage(i)).getTextContent();
       pages.push(content.items.map(it => it.str).join(' '));
     }
-    await pdf.destroy();
+    await closePdf(pdf);
     return pages;
   }, Buffer.from(bytes).toString('base64'));
+}
+
+/** The colour [r, g, b] of the open sheet's stored plan picture at a spot, given as fractions of its width and height. */
+export async function planColour(page, fx, fy) {
+  return page.locator('#mapImg').evaluate(async (im, [fx, fy]) => {
+    await im.decode();
+    const c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight;
+    const x = c.getContext('2d'); x.drawImage(im, 0, 0);
+    return [...x.getImageData(Math.round(fx * c.width), Math.round(fy * c.height), 1, 1).data.slice(0, 3)];
+  }, [fx, fy]);
 }

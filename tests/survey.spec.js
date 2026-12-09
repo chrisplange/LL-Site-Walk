@@ -1,5 +1,5 @@
 // Making a survey: plans, sheets, pins and photos, and that it is all still there after closing the app.
-import { test, expect, openApp, newSurvey, loadPlan, dropPin, addPinNoPlan, fillPin, closePin, pinList, PLAN_PDF_3_PAGES, PHOTO_A, PHOTO_B } from './helpers.js';
+import { test, expect, openApp, newSurvey, loadPlan, dropPin, addPinNoPlan, fillPin, closePin, pinList, planColour, PLAN_PDF_3_PAGES, PLAN_PDF_SCANNED, PHOTO_A, PHOTO_B } from './helpers.js';
 
 test('a survey with a plan: drop pins, add photos, and find it all again after reopening', async ({ page }) => {
   await openApp(page);
@@ -83,4 +83,22 @@ test('a multi-page PDF plan: pick sheets, and each pin stays on its own sheet', 
   // Zooming in on a PDF sheet goes well past the 8× limit of image sheets
   for (let i = 0; i < 6; i++) await page.click('#zIn');
   await expect(page.locator('#zLbl')).toHaveText(/^(1[1-9]|[2-9]\d)(\.\d)?×$/);
+});
+
+for (const offline of [false, true]) test(`a scanned PDF plan: JPEG 2000 and fax-compressed images show on the plan${offline ? ', with no signal' : ''}`, async ({ page, context }) => {
+  await openApp(page);
+  if (offline) {   // pdf.js, its worker and its image decoders must all come from the offline cache
+    await expect(page.locator('#netChip')).toHaveText('Ready', { timeout: 15_000 });
+    await context.setOffline(true);
+  }
+  await newSurvey(page, 'Old drawings');
+  await page.setInputFiles('#mapFile', PLAN_PDF_SCANNED);
+  await expect(page.locator('#mapImg')).toBeVisible({ timeout: 30_000 });
+
+  // The page is 792 × 612 pt; each image is 360 × 270 pt, starting 171 pt from the top.
+  const near = (got, want) => expect(got.every((v, i) => Math.abs(v - want[i]) < 40), `${got} ≈ ${want}`).toBe(true);
+  near(await planColour(page, 198 / 792, 306 / 612), [220, 30, 30]);   // JPEG 2000: red centre
+  near(await planColour(page, 40 / 792, 190 / 612), [30, 60, 200]);    // … blue edge
+  near(await planColour(page, 594 / 792, 306 / 612), [0, 0, 0]);       // fax image: black centre
+  near(await planColour(page, 430 / 792, 190 / 612), [255, 255, 255]); // … white edge
 });
