@@ -3,7 +3,7 @@
    Everything is saved on the device first (IndexedDB), so it works with no signal. When the app is hosted with
    its sync server (_worker.js on Cloudflare), surveys also sync to the signed-in person's account. */
 
-const APP_VERSION = '1.4.0';
+const APP_VERSION = '1.4.1';
 /* Report header/footer text. Set `site` to a web address to show it in the footer. */
 const BRAND = { name: 'LikeNew', tagline: 'Site survey report', site: '', logo: 'brand/ll-logo.svg' };
 
@@ -1548,7 +1548,7 @@ async function buildReport(progress) {
   let tl = doc.splitTextToSize(s.name || 'Untitled survey', CW - 36);
   if (tl.length > 1) { doc.setFontSize(19); tl = clip(s.name, CW - 36, 2); } // two lines: smaller and higher, clear of the meta row
   doc.text(tl, M + 18, y + (tl.length > 1 ? 47 : 52));
-  const meta = [['Surveyor', s.surveyor || '—'], ['Date', fmtDate(s.createdAt, false)], ['Pins', String(stops.length)], ['Photos', String(totalPhotos)]];
+  const meta = [['Surveyor', s.surveyor || '—'], ['Date', fmtDate(s.createdAt, false)], ['Pins', String(stops.length)]];
   if (issues.length) meta.push(['Issues', String(issues.length)]);   // only when something is flagged; "Issues 0" reads oddly
   let mx = M + 18; doc.setFontSize(9);
   for (const [k, v] of meta) {
