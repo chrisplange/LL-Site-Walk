@@ -416,6 +416,15 @@ body.editing{overflow:hidden}
 .lightbox .mktools #mkDel{margin-left:auto}
 .lightbox .mktools .lbname{flex:1;min-width:0;margin:0}
 .lightbox .mktools .lbname[hidden]{display:none}
+.lightbox .mktools{position:relative}
+.lightbox .mkcol{display:flex}
+.lightbox .mktools .btn.swatch{width:46px;padding:0;display:grid;place-items:center}
+.lightbox .btn.swatch::before,.lightbox .colours button::before{content:"";width:24px;height:24px;border-radius:50%;background:var(--sw,#E5372B);box-shadow:0 0 0 2px rgba(255,255,255,.9),0 0 0 3px rgba(0,0,0,.35)}
+.lightbox .colours{position:absolute;bottom:calc(100% + 8px);left:0;display:flex;gap:2px;padding:4px;background:#2a2a2a;border:1px solid #3a3a3a;border-radius:24px;box-shadow:0 8px 24px rgba(0,0,0,.5);z-index:2}
+.lightbox .colours[hidden]{display:none}
+.lightbox .colours button{width:44px;height:44px;border:0;border-radius:50%;background:transparent;display:grid;place-items:center;padding:0;cursor:pointer}
+.lightbox .colours button[aria-checked="true"]{background:rgba(255,255,255,.16)}
+.lightbox .colours button:focus-visible{outline:2px solid #f2792b;outline-offset:-2px}
 .lightbox .bar .row{gap:6px}
 .lightbox .bar .btn{background:#3b3b3b;color:rgba(236,236,236,.92);min-height:44px;padding:0 12px;font-size:15px}
 @media (hover:hover){.lightbox .bar .btn:hover{background:#474747}}
@@ -743,7 +752,7 @@ body.editing{overflow:hidden}
   <div class="pic" id="lbPic"><div class="stage" id="lbStage"><img id="lbImg" alt="" draggable="false"><svg id="lbMarks" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="none"></svg></div></div>
   <div class="lbfoot">
     <input class="lbname v" id="lbName" maxlength="80" placeholder="Photo name (optional)" autocomplete="off" enterkeyhint="done">
-    <div class="mktools m"><button class="btn" id="mkText">+ Text</button><input class="lbname" id="mkTextIn" maxlength="60" placeholder="Type the label" autocomplete="off" enterkeyhint="done" aria-label="Label text" hidden><button class="btn danger" id="mkDel" disabled>Delete</button></div>
+    <div class="mktools m"><button class="btn" id="mkText">+ Text</button><span class="mkcol"><button class="btn swatch" id="mkColour" aria-label="Colour: Red" aria-haspopup="true" aria-expanded="false" aria-controls="mkColours"></button><span class="colours" id="mkColours" role="radiogroup" aria-label="Colour" hidden></span></span><input class="lbname" id="mkTextIn" maxlength="60" placeholder="Type the label" autocomplete="off" enterkeyhint="done" aria-label="Label text" hidden><button class="btn danger" id="mkDel" disabled>Delete</button></div>
   </div>
   <div class="hintz" id="lbHint">Pinch or double-tap to zoom</div>
 </div>

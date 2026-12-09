@@ -1,6 +1,6 @@
 // Photo markup (Markup in the photo viewer): arrows and text labels that can be drawn, moved, resized, deleted,
 // undone and redone, and that are saved with the pin. The header stays the same height throughout.
-import { test, expect, openApp, newSurvey, addPinNoPlan, fillPin, closePin, buildReport, PHOTO_A } from './helpers.js';
+import { test, expect, brandOf, openApp, newSurvey, addPinNoPlan, fillPin, closePin, buildReport, PHOTO_A } from './helpers.js';
 
 async function openPhoto(page) {
   await openApp(page);
@@ -125,4 +125,44 @@ test('a label left empty disappears', async ({ page }) => {
   await page.click('#mkDone');
   await page.click('#lbClose');
   await expect(page.locator('#sPhotos .mk')).toHaveCount(0);
+});
+
+test('colours: new marks take the chosen colour, a selected mark can be recoloured, and the choice is remembered', async ({ page }) => {
+  await openPhoto(page);
+  await page.click('#lbMarkup');
+  const fills = () => page.locator('#lbMarks > g[data-i]').evaluateAll(gs => gs.map(g => (g.querySelector('text') || g.querySelectorAll('polygon')[1]).getAttribute('fill')));
+  await drag(page, await at(page, 0.1, 0.9), await at(page, 0.3, 0.5));            // red, the default
+  await page.click('#mkColour');
+  await expect(page.locator('#mkColours')).toBeVisible();
+  await page.click('#mkColours [data-c="yellow"]');
+  await expect(page.locator('#mkColours')).toBeHidden();
+  await expect(page.locator('#mkColour')).toHaveAttribute('aria-label', 'Colour: Yellow');
+  await drag(page, await at(page, 0.5, 0.9), await at(page, 0.7, 0.5));
+  await page.click('#mkText'); await page.keyboard.press('Enter');
+  expect(await fills(page)).toEqual(['#E5372B', '#FFD60A', '#FFD60A']);
+
+  // Select the red arrow and make it blue: only that arrow changes, and undo puts it back.
+  await page.mouse.click(...Object.values(await at(page, 0.2, 0.7)));
+  await expect(page.locator('#mkColour')).toHaveAttribute('aria-label', 'Colour: Red');
+  await page.click('#mkColour'); await page.click('#mkColours [data-c="blue"]');
+  expect(await fills(page)).toEqual(['#0A84FF', '#FFD60A', '#FFD60A']);
+  await page.click('#mkUndo');
+  expect(await fills(page)).toEqual(['#E5372B', '#FFD60A', '#FFD60A']);
+
+  // Saved, and the next photo starts with the last colour picked (blue).
+  await page.click('#mkDone'); await page.click('#lbClose');
+  await page.click('#sPhotos button');
+  expect(await fills(page)).toEqual(['#E5372B', '#FFD60A', '#FFD60A']);
+  await page.click('#lbMarkup');
+  await expect(page.locator('#mkColour')).toHaveAttribute('aria-label', 'Colour: Blue');
+  // Red is stored as no colour at all, so older versions of the app read these marks the same way.
+  const stored = await page.evaluate(db => new Promise((res, rej) => {
+    const open = indexedDB.open(db);
+    open.onerror = () => rej(open.error);
+    open.onsuccess = () => {
+      const q = open.result.transaction('stops').objectStore('stops').getAll();
+      q.onsuccess = () => res(q.result.flatMap(st => Object.values(st.marks || {})).flat().map(m => m.c ?? null));
+    };
+  }), brandOf().db);
+  expect(stored).toEqual([null, 'yellow', 'yellow']);
 });

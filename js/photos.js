@@ -1,5 +1,5 @@
 /* Photos on a pin: adding, the photo viewer, photo names and markup (arrows and text). */
-import { $, appear, shrink, storageMsg, toast, twoTap, vanish } from './util.js';
+import { $, appear, ls, shrink, storageMsg, toast, twoTap, vanish } from './util.js';
 import { blobURL, dropURL, idb, putBlob } from './db.js';
 import { S, sel, whileBusy } from './state.js';
 import { renderSurvey } from './sheets.js';
@@ -64,10 +64,17 @@ function lbFit() {
 /* ---- Markup: arrows and text on a photo, like iOS Markup. The photo itself is untouched.
    Stored per photo id on the stop (p.marks[id]) in 0..1 image coordinates:
      arrow {x1,y1 (tail), x2,y2 (tip)}   text {t:'text', x,y (centre), s (letter height, as a share of the photo's width), text}
+     either may have c: a colour key from COLOURS (none means red, as in versions before colours)
    In markup mode: drag on the photo to draw an arrow (a tap with nothing selected drops a quick one); tap a mark to select it;
    drag it to move it; drag its dots to resize it; + Text adds a label. Every change can be undone and redone. ---- */
-const MK = { on: false, list: [], sel: -1, drag: null, undo: [], redo: [], typing: false };
-const ARROW_RED = '#E5372B';
+const MK = { on: false, list: [], sel: -1, drag: null, undo: [], redo: [], typing: false, colour: 'red' };
+/* The colours on offer, as in iOS Markup. Light ones get a dark outline, the rest a white one, so each reads on any photo. */
+const COLOURS = [
+  { k: 'red', v: '#E5372B', name: 'Red' }, { k: 'yellow', v: '#FFD60A', name: 'Yellow', light: true }, { k: 'green', v: '#30B94D', name: 'Green' },
+  { k: 'blue', v: '#0A84FF', name: 'Blue' }, { k: 'white', v: '#FFFFFF', name: 'White', light: true }, { k: 'black', v: '#1C1C1E', name: 'Black' },
+];
+const colourOf = m => COLOURS.find(c => c.k === (m && m.c)) || COLOURS[0];
+const inkOf = m => colourOf(m).v, edgeOf = m => colourOf(m).light ? 'rgba(0,0,0,.8)' : '#fff';
 const TEXT_MIN = 0.02, TEXT_MAX = 0.25, TEXT_DEFAULT = 0.06;
 const isText = m => m && m.t === 'text';
 function photoMarks(p, id) { return (p && p.marks && p.marks[id]) || []; }
@@ -87,13 +94,13 @@ function markSVG(m, i, W, H) {
   if (isText(m)) {
     const f = m.s * W;
     return `<g data-i="${i}"><text x="${(m.x * W).toFixed(1)}" y="${(m.y * H).toFixed(1)}" font-size="${f.toFixed(1)}" font-family="${TEXT_FONT}" font-weight="700"
-      text-anchor="middle" dominant-baseline="central" fill="${ARROW_RED}" stroke="#fff" stroke-width="${(f * 0.22).toFixed(1)}" stroke-linejoin="round" paint-order="stroke">${escXml(m.text)}</text></g>`;
+      text-anchor="middle" dominant-baseline="central" fill="${inkOf(m)}" stroke="${edgeOf(m)}" stroke-width="${(f * 0.22).toFixed(1)}" stroke-linejoin="round" paint-order="stroke">${escXml(m.text)}</text></g>`;
   }
-  const g = arrowGeom(m, W, H, 1), pts = [g.tip, g.b1, g.b2].map(p => p.map(n => n.toFixed(1)).join(',')).join(' ');
-  return `<g data-i="${i}"><line x1="${g.x1}" y1="${g.y1}" x2="${g.sx}" y2="${g.sy}" stroke="#fff" stroke-width="18" stroke-linecap="round"/>
-    <polygon points="${pts}" fill="#fff" stroke="#fff" stroke-width="9" stroke-linejoin="round"/>
-    <line x1="${g.x1}" y1="${g.y1}" x2="${g.sx}" y2="${g.sy}" stroke="${ARROW_RED}" stroke-width="10" stroke-linecap="round"/>
-    <polygon points="${pts}" fill="${ARROW_RED}"/></g>`;
+  const g = arrowGeom(m, W, H, 1), pts = [g.tip, g.b1, g.b2].map(p => p.map(n => n.toFixed(1)).join(',')).join(' '), ink = inkOf(m), edge = edgeOf(m);
+  return `<g data-i="${i}"><line x1="${g.x1}" y1="${g.y1}" x2="${g.sx}" y2="${g.sy}" stroke="${edge}" stroke-width="18" stroke-linecap="round"/>
+    <polygon points="${pts}" fill="${edge}" stroke="${edge}" stroke-width="9" stroke-linejoin="round"/>
+    <line x1="${g.x1}" y1="${g.y1}" x2="${g.sx}" y2="${g.sy}" stroke="${ink}" stroke-width="10" stroke-linecap="round"/>
+    <polygon points="${pts}" fill="${ink}"/></g>`;
 }
 /* For the report: draws the marks onto the photo, W×H pixels */
 function drawMarksCanvas(ctx, W, H, marks) {
@@ -103,15 +110,16 @@ function drawMarksCanvas(ctx, W, H, marks) {
     if (isText(m)) {
       const f = m.s * W;
       ctx.font = `700 ${f}px ${TEXT_FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.strokeStyle = '#fff'; ctx.lineWidth = f * 0.22; ctx.strokeText(m.text, m.x * W, m.y * H);
-      ctx.fillStyle = ARROW_RED; ctx.fillText(m.text, m.x * W, m.y * H);
+      ctx.strokeStyle = edgeOf(m); ctx.lineWidth = f * 0.22; ctx.strokeText(m.text, m.x * W, m.y * H);
+      ctx.fillStyle = inkOf(m); ctx.fillText(m.text, m.x * W, m.y * H);
     } else {
       const g = arrowGeom(m, W, H, unit);
       const tri = () => { ctx.beginPath(); ctx.moveTo(...g.tip); ctx.lineTo(...g.b1); ctx.lineTo(...g.b2); ctx.closePath(); };
-      ctx.strokeStyle = '#fff'; ctx.lineWidth = 18 * unit; ctx.beginPath(); ctx.moveTo(g.x1, g.y1); ctx.lineTo(g.sx, g.sy); ctx.stroke();
-      tri(); ctx.fillStyle = '#fff'; ctx.lineWidth = 9 * unit; ctx.fill(); ctx.stroke();
-      ctx.strokeStyle = ARROW_RED; ctx.lineWidth = 10 * unit; ctx.beginPath(); ctx.moveTo(g.x1, g.y1); ctx.lineTo(g.sx, g.sy); ctx.stroke();
-      tri(); ctx.fillStyle = ARROW_RED; ctx.fill();
+      const ink = inkOf(m), edge = edgeOf(m);
+      ctx.strokeStyle = edge; ctx.lineWidth = 18 * unit; ctx.beginPath(); ctx.moveTo(g.x1, g.y1); ctx.lineTo(g.sx, g.sy); ctx.stroke();
+      tri(); ctx.fillStyle = edge; ctx.lineWidth = 9 * unit; ctx.fill(); ctx.stroke();
+      ctx.strokeStyle = ink; ctx.lineWidth = 10 * unit; ctx.beginPath(); ctx.moveTo(g.x1, g.y1); ctx.lineTo(g.sx, g.sy); ctx.stroke();
+      tri(); ctx.fillStyle = ink; ctx.fill();
     }
     ctx.restore();
   }
@@ -143,6 +151,10 @@ function renderTools() {
   const m = MK.list[MK.sel];
   $('mkUndo').disabled = !MK.undo.length; $('mkRedo').disabled = !MK.redo.length;
   $('mkDel').disabled = !m;
+  const cur = m ? colourOf(m).k : MK.colour;
+  $('mkColour').style.setProperty('--sw', colourOf({ c: cur }).v);
+  $('mkColour').setAttribute('aria-label', 'Colour: ' + colourOf({ c: cur }).name);
+  for (const b of $('mkColours').querySelectorAll('button')) b.setAttribute('aria-checked', String(b.dataset.c === cur));
   const ti = $('mkTextIn'), showText = MK.on && isText(m);
   ti.hidden = !showText;
   if (showText && document.activeElement !== ti) ti.value = m.text;
@@ -166,6 +178,7 @@ async function commit(before) {
 function setMarkup(on) {
   if (!on && MK.on) { $('mkTextIn').blur(); dropEmptyText(); }
   MK.on = on; MK.sel = -1; MK.drag = null; MK.typing = false;
+  showColours(false);
   $('lb').classList.toggle('marking', on);
   renderMarks();
 }
@@ -200,6 +213,7 @@ function hitTest(x, y) {
   return null;
 }
 function mkDown(x, y) {
+  showColours(false);
   if (document.activeElement === $('mkTextIn')) $('mkTextIn').blur(); // done typing (a touch on the photo doesn't take the focus away by itself)
   const hit = hitTest(x, y), n = lbNorm(x, y), before = clone(MK.list);
   if (hit) {
@@ -218,7 +232,7 @@ function mkMove(x, y) {
   d.moved = true;
   const n = lbNorm(x, y), du = n.u - d.n0.u, dv = n.v - d.n0.v, o = d.orig;
   if (d.kind === 'new') {
-    if (d.i === undefined) { MK.list.push({ x1: d.n0.u, y1: d.n0.v, x2: n.u, y2: n.v }); d.i = MK.list.length - 1; }
+    if (d.i === undefined) { MK.list.push(withColour({ x1: d.n0.u, y1: d.n0.v, x2: n.u, y2: n.v })); d.i = MK.list.length - 1; }
     Object.assign(MK.list[d.i], { x2: n.u, y2: n.v });
   } else if (d.kind === 'move') {
     if (isText(o)) Object.assign(MK.list[d.i], { x: clamp01(o.x + du), y: clamp01(o.y + dv) });
@@ -240,7 +254,7 @@ function mkUp() {
     if (!d.moved) {
       if (d.hadSel) return; // a tap on the photo just lets go of the selected mark
       const ar = vb().H / 1000, off = 0.15, tx = d.n0.u, ty = d.n0.v; // a tap: a quick arrow pointing at it from lower-left
-      MK.list.push({ x1: tx - off >= 0 ? tx - off : tx + off, y1: ty + off / ar <= 1 ? ty + off / ar : ty - off / ar, x2: tx, y2: ty });
+      MK.list.push(withColour({ x1: tx - off >= 0 ? tx - off : tx + off, y1: ty + off / ar <= 1 ? ty + off / ar : ty - off / ar, x2: tx, y2: ty }));
     } else {
       const a = MK.list[d.i];
       if (Math.hypot(a.x2 - a.x1, (a.y2 - a.y1) * vb().H / 1000) < 0.02) { MK.list.splice(d.i, 1); renderMarks(); return; } // too short to see
@@ -262,11 +276,28 @@ function mkCancel() {
   if (d.moved) { MK.list = d.before; if (MK.sel >= MK.list.length) MK.sel = -1; }
   renderMarks();
 }
+/* Red is stored as no colour, so marks read the same in versions from before colours */
+function withColour(m) { if (MK.colour !== 'red') m.c = MK.colour; return m; }
+function showColours(on) {
+  $('mkColours').hidden = !on; $('mkColour').setAttribute('aria-expanded', String(on));
+  if (on) ($('mkColours').querySelector('[aria-checked="true"]') || $('mkColours').querySelector('button')).focus();
+}
+/* A colour picked: it is used for the next marks, and the selected mark (if any) takes it too */
+function pickColour(k) {
+  MK.colour = k; ls.set('markup.colour', k);
+  showColours(false);
+  const m = MK.list[MK.sel];
+  if (m && colourOf(m).k !== k) {
+    const before = clone(MK.list);
+    if (k === 'red') delete m.c; else m.c = k;
+    commit(before);
+  } else renderMarks();
+}
 function editText() { const ti = $('mkTextIn'); ti.hidden = false; ti.focus(); ti.select(); }
 function addText() {
   const before = clone(MK.list), box = $('lbPic').getBoundingClientRect();
   const c = lbNorm(box.left + box.width / 2, box.top + box.height / 2); // the middle of what is on screen, even zoomed in
-  MK.list.push({ t: 'text', x: r4(c.u), y: r4(c.v), s: TEXT_DEFAULT, text: 'Text' });
+  MK.list.push(withColour({ t: 'text', x: r4(c.u), y: r4(c.v), s: TEXT_DEFAULT, text: 'Text' }));
   select(MK.list.length - 1);
   commit(before);
   MK.typing = false;
@@ -336,6 +367,15 @@ function start() {
   $('mkRedo').onclick = () => undoRedo(MK.redo, MK.undo);
   $('mkText').onclick = addText;
   $('mkDel').onclick = deleteSel;
+  MK.colour = COLOURS.some(c => c.k === ls.get('markup.colour', '')) ? ls.get('markup.colour', '') : 'red';
+  $('mkColours').innerHTML = COLOURS.map(c => `<button type="button" role="radio" aria-checked="false" data-c="${c.k}" aria-label="${c.name}" title="${c.name}" style="--sw:${c.v}"></button>`).join('');
+  $('mkColour').onclick = () => showColours($('mkColours').hidden);
+  $('mkColours').onclick = e => { const b = e.target.closest('button[data-c]'); if (b) pickColour(b.dataset.c); };
+  $('mkColours').addEventListener('keydown', e => {
+    const bs = [...$('mkColours').querySelectorAll('button')], i = bs.indexOf(document.activeElement);
+    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); bs[(i + (e.key === 'ArrowRight' ? 1 : bs.length - 1)) % bs.length].focus(); }
+    else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); showColours(false); $('mkColour').focus(); }
+  });
   const ti = $('mkTextIn');
   ti.addEventListener('input', () => {
     const m = MK.list[MK.sel]; if (!isText(m)) return;
@@ -352,7 +392,7 @@ function start() {
   ti.addEventListener('blur', doneTyping);
   ti.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); ti.blur(); } });
   document.addEventListener('keydown', e => {
-    if (!MK.on || $('lb').hidden || e.target === ti || e.target === $('lbName')) return;
+    if (!MK.on || $('lb').hidden || e.target === ti || e.target === $('lbName') || $('mkColours').contains(e.target)) return;
     if ((e.key === 'Backspace' || e.key === 'Delete') && MK.sel >= 0) { e.preventDefault(); deleteSel(); }
     else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? undoRedo(MK.redo, MK.undo) : undoRedo(MK.undo, MK.redo); }
     else if (e.key === 'Escape') { e.preventDefault(); MK.sel >= 0 ? select(-1) : setMarkup(false); }
