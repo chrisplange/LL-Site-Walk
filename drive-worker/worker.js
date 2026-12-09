@@ -21,7 +21,23 @@
      GET  /auth/callback                Google comes back here; holds the result; sends the browser to ret with the code
      POST /pair   {verifier, code?}     → {pending} | {ready} (code needed) | {key, access_token, expires_in} | {error}
      POST /token  (Bearer <device key>) → { access_token, expires_in }
-     POST /forget (Bearer <device key>) this device stops using the permission; other devices keep theirs */
+     POST /forget (Bearer <device key>) this device stops using the permission; other devices keep theirs
+
+   Team backup (optional: set TEAM_OWNER_EMAIL, a Text variable, to the Google account that owns the team folder)
+     Colleagues back up into "Observer Team Backups/<their name>/" in the owner's Drive without signing in to Google.
+     The owner invites each one with a one-time code; the helper opens an upload slot in their folder with the owner's
+     permission and the colleague's device sends the file straight to Drive. A colleague can only add to and update
+     files in their own folder; they can't read anything. Each upload is one named file of a declared size (300 MB at
+     most, 300 new files a day each). Removing someone stops new uploads; a link Google already gave them can't be
+     withdrawn, so to be sure, bin their folder too.
+     POST /team/status   (Bearer device or member key) → { enabled, role: 'owner'|'member'|'none', name? }
+     POST /team/claim    (Bearer device key)  the owner's device takes the team; checked against TEAM_OWNER_EMAIL
+     POST /team/invite   (owner) {name}       → { code }   one use, 7 days
+     POST /team/members  (owner)              → { members: [{ id, name, at }] }
+     POST /team/remove   (owner) {id}         that colleague's key stops working
+     POST /team/join     {code}               → { key, name }
+     POST /team/leave    (Bearer member key)
+     POST /team/upload   (Bearer member key) {key, name, type} → { url }   a resumable upload URL in their folder */
 
 const SCOPE = 'https://www.googleapis.com/auth/drive.file';
 const PAIR_TTL = 15 * 60;            // seconds a sign-in may take
@@ -32,6 +48,10 @@ const ABC = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';   // Crockford base32: no I, L, 
 /* 10 characters = 50 bits: far too many to guess, however many guesses get past the try counter at once. */
 const normCode = c => String(c || '').toUpperCase().replace(/O/g, '0').replace(/[IL]/g, '1').replace(/[^0-9A-Z]/g, '');
 const norm = s => s.trim().replace(/\/+$/, '').toLowerCase();
+const INVITE_TTL = 7 * 24 * 3600, TEAM_FOLDER = 'Observer Team Backups', DRIVE_API = 'https://www.googleapis.com/drive/v3/files', DRIVE_UP = 'https://www.googleapis.com/upload/drive/v3/files';
+const FILE_KEY_RE = /^([A-Za-z0-9-]{8,64}):(file|pdf)$/;            // <survey id>:file or :pdf, nothing else
+const MAX_UPLOAD = 300 * 1024 * 1024, NEW_FILES_PER_DAY = 300;      // Google enforces the declared size; a cap on new files a day per person
+const cleanName = (s, n) => String(s || '').replace(/[\u0000-\u001f\u007f\\/]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
 
 export default {
   async fetch(req, env) {
@@ -108,12 +128,121 @@ export default {
         return json({ key: o.key, access_token: o.access_token, expires_in: o.expires_in });
       }
 
+
+      if (req.method === 'POST' && url.pathname.startsWith('/team/')) {
+        if (!okOrigin) return json({ error: 'origin' }, 403);
+        const ownerEmail = String(env.TEAM_OWNER_EMAIL || '').trim().toLowerCase();
+        const body = await req.json().catch(() => ({}));
+        const bearer = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
+        const op = url.pathname.slice(6);
+        const cfg = JSON.parse(await KV.get('team:cfg') || 'null');
+        const devOf = async () => ID_RE.test(bearer) && await KV.get('dev:' + await sha(bearer)) ? await sha(bearer) : null;
+        const memberOf = async () => { if (!ID_RE.test(bearer)) return null; const id = await KV.get('mk:' + await sha(bearer)); const m = id && JSON.parse(await KV.get('tm:' + id) || 'null'); return m ? { id, ...m } : null; };
+        const live = !!(ownerEmail && cfg && cfg.email === ownerEmail);   // changing TEAM_OWNER_EMAIL closes the old owner's team
+        const isOwner = async () => { const d = await devOf(); return !!(live && d && cfg.dev === d); };
+
+        if (op === 'status') {
+          if (!ownerEmail) return json({ enabled: false, role: 'none' });
+          const m = await memberOf(); if (m) return json({ enabled: true, role: 'member', name: m.name });
+          return json({ enabled: true, role: await isOwner() ? 'owner' : 'none', owned: live });
+        }
+        if (op === 'join') {
+          if (!live) return json({ error: 'no_team' }, 403);
+          const code = normCode(body.code);
+          if (!CODE_RE.test(code)) return json({ error: 'bad_code' }, 400);
+          const ih = 'invite:' + await sha(code), inv = JSON.parse(await KV.get(ih) || 'null');
+          if (!inv) return json({ error: 'bad_code' }, 403);
+          await KV.delete(ih);                                                            // each invite works once
+          const id = rand(12), key = rand(48), kh = await sha(key);
+          await KV.put('tm:' + id, JSON.stringify({ name: inv.name, kh, at: Date.now() }));
+          await KV.put('mk:' + kh, id);
+          return json({ key, name: inv.name });
+        }
+        if (op === 'leave') {
+          const m = await memberOf(); if (m) { await KV.delete('mk:' + m.kh); await KV.delete('tm:' + m.id); }
+          return json({ ok: true });
+        }
+        if (op === 'upload') {
+          const m = await memberOf(); if (!m) return json({ error: 'not_member' }, 401);
+          if (!live) return json({ error: 'no_team' }, 503);
+          const key = String(body.key || ''), km = FILE_KEY_RE.exec(key), size = Number(body.size);
+          if (!km) return json({ error: 'bad_key' }, 400);
+          if (!(size > 0 && size <= MAX_UPLOAD)) return json({ error: 'too_big' }, 413);
+          // The helper names the file and sets its type from the kind, so a member can't plant "x.html" or "invoice.exe"
+          const pdf = km[2] === 'pdf', type = pdf ? 'application/pdf' : 'application/octet-stream';
+          const name = `${(cleanName(body.name, 200) || 'Survey').replace(/\.(sitewalk|pdf)$/i, '').replace(/ report$/, '').replace(/\.+$/, '').slice(0, 90)}${pdf ? ' report.pdf' : '.sitewalk'}`;
+          const tok = await ownerToken(env, KV, cfg); if (tok.error) return json(tok, 503);
+          const g = (u, o = {}) => fetch(u, { ...o, headers: { ...(o.headers || {}), Authorization: 'Bearer ' + tok.at } });
+          const folderOk = async id => { if (!id) return false; const r = await g(`${DRIVE_API}/${id}?fields=trashed`); if (r.status === 404) return false; if (!r.ok) throw new Error('drive ' + r.status); return !(await r.json()).trashed; };
+          const mkFolder = async (nm, parent) => { const r = await g(`${DRIVE_API}?fields=id`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: nm, mimeType: 'application/vnd.google-apps.folder', ...(parent ? { parents: [parent] } : {}) }) }); if (!r.ok) throw new Error('drive ' + r.status); return (await r.json()).id; };
+          // Their folder, made on first use, or again if it was deleted or binned (a binned parent bins it too).
+          // Folders live in their own keys, so this never writes over the team settings or a member record.
+          let folder = await KV.get('tf:' + m.id);
+          if (!await folderOk(folder)) {
+            let team = await KV.get('team:folder');
+            if (!await folderOk(team)) { team = await mkFolder(TEAM_FOLDER); await KV.put('team:folder', team); }
+            folder = await mkFolder(m.name, team);
+            await KV.put('tf:' + m.id, folder);
+          }
+          const q = encodeURIComponent(`appProperties has { key='key' and value='${key}' } and appProperties has { key='member' and value='${m.id}' } and '${folder}' in parents and trashed=false`);
+          const fr = await g(`${DRIVE_API}?q=${q}&fields=files(id)&pageSize=1`); if (!fr.ok) throw new Error('drive ' + fr.status);
+          const existing = ((await fr.json()).files || [])[0]?.id;
+          if (!existing) {                                                                 // a new file: count it
+            const day = 'tc:' + m.id + ':' + new Date().toISOString().slice(0, 10), n = +(await KV.get(day) || 0);
+            if (n >= NEW_FILES_PER_DAY) return json({ error: 'too_many' }, 429);
+            await KV.put(day, String(n + 1), { expirationTtl: 2 * 86400 });
+          }
+          // Started here, finished by the device: Google lets the upload URL be used from the app's site because of Origin
+          const init = await g(`${existing ? DRIVE_UP + '/' + existing : DRIVE_UP}?uploadType=resumable&fields=id`, {
+            method: existing ? 'PATCH' : 'POST',
+            headers: { 'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Type': type, 'X-Upload-Content-Length': String(size), Origin: req.headers.get('Origin') },
+            body: JSON.stringify(existing ? { name } : { name, parents: [folder], appProperties: { key, member: m.id } }) });
+          const loc = init.ok && init.headers.get('Location');
+          if (!loc) return json({ error: 'google', message: 'Drive did not accept the upload (' + init.status + ')' }, 502);
+          return json({ url: loc, folder });
+        }
+        // Owner only from here
+        if (!ownerEmail) return json({ error: 'team_off' }, 403);
+        if (op === 'claim') {
+          const d = await devOf(); if (!d) return json({ error: 'unknown_key' }, 401);
+          const rec = JSON.parse(await KV.get('dev:' + d));
+          const t = await google({ refresh_token: rec.rt, client_id: env.GOOGLE_CLIENT_ID, client_secret: env.GOOGLE_CLIENT_SECRET, grant_type: 'refresh_token' }).catch(e => e);
+          if (t instanceof Error) return json({ error: t.code === 'invalid_grant' ? 'revoked' : 'google' }, t.code === 'invalid_grant' ? 401 : 502);
+          const ab = await fetch('https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)', { headers: { Authorization: 'Bearer ' + t.access_token } });
+          const email = String((await ab.json().catch(() => ({})))?.user?.emailAddress || '').toLowerCase();
+          if (!email || email !== ownerEmail) return json({ error: 'not_owner' }, 403);
+          // The owner's newest device holds the team (signing in again on a new device moves it there)
+          await KV.put('team:cfg', JSON.stringify({ dev: d, email }));
+          await KV.put('team:tok', JSON.stringify({ at: t.access_token, exp: Date.now() + (t.expires_in || 3600) * 1000, dev: d }), { expirationTtl: Math.max(60, (t.expires_in || 3600) - 120) });
+          return json({ ok: true });
+        }
+        if (!await isOwner()) return json({ error: 'not_owner' }, 403);
+        if (op === 'invite') {
+          const name = cleanName(body.name, 60);
+          if (!name) return json({ error: 'no_name' }, 400);
+          const code = [...crypto.getRandomValues(new Uint8Array(10))].map(b => ABC[b & 31]).join('');
+          await KV.put('invite:' + await sha(code), JSON.stringify({ name }), { expirationTtl: INVITE_TTL });
+          return json({ code, name, days: INVITE_TTL / 86400 });
+        }
+        if (op === 'members') {
+          const out = []; let cursor;
+          do { const l = await KV.list({ prefix: 'tm:', cursor }); for (const k of l.keys) { const m = JSON.parse(await KV.get(k.name) || 'null'); if (m) out.push({ id: k.name.slice(3), name: m.name, at: m.at }); } cursor = l.list_complete ? null : l.cursor; } while (cursor);
+          return json({ members: out.sort((a, b) => a.at - b.at) });
+        }
+        if (op === 'remove') {
+          const id = String(body.id || ''); const m = /^[A-Za-z0-9_-]{8,32}$/.test(id) && JSON.parse(await KV.get('tm:' + id) || 'null');
+          if (m) { await KV.delete('mk:' + m.kh); await KV.delete('tm:' + id); }
+          return json({ ok: true });   // an upload link handed out earlier can't be withdrawn, but it only fits one file of the declared size
+        }
+        return json({ error: 'not_found' }, 404);
+      }
+
       if (req.method === 'POST' && (url.pathname === '/token' || url.pathname === '/forget')) {
         if (!okOrigin) return json({ error: 'origin' }, 403);
         const key = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
         if (!ID_RE.test(key)) return json({ error: 'no_key' }, 401);
         const id = 'dev:' + await sha(key), rec = await KV.get(id);
-        if (url.pathname === '/forget') { if (rec) await KV.delete(id); return json({ ok: true }); }
+        if (url.pathname === '/forget') { if (rec) { await KV.delete(id); await KV.delete('team:tok'); } return json({ ok: true }); }
         if (!rec) return json({ error: 'unknown_key' }, 401);
         const t = await google({ refresh_token: JSON.parse(rec).rt, client_id: env.GOOGLE_CLIENT_ID, client_secret: env.GOOGLE_CLIENT_SECRET, grant_type: 'refresh_token' }).catch(e => e);
         if (t instanceof Error) {
@@ -129,6 +258,18 @@ export default {
   }
 };
 
+/* The owner's access pass for team uploads, kept for its hour so each upload doesn't ask Google for a new one. */
+async function ownerToken(env, KV, cfg) {
+  const rec = JSON.parse(await KV.get('dev:' + cfg.dev) || 'null');
+  if (!rec) return { error: 'team_owner' };                     // the owner disconnected that device: stop at once, cached pass or not
+  const c = JSON.parse(await KV.get('team:tok') || 'null');
+  if (c && c.dev === cfg.dev && c.exp - 120e3 > Date.now()) return c;
+  const t = await google({ refresh_token: rec.rt, client_id: env.GOOGLE_CLIENT_ID, client_secret: env.GOOGLE_CLIENT_SECRET, grant_type: 'refresh_token' }).catch(e => e);
+  if (t instanceof Error) { if (t.code === 'invalid_grant') await KV.delete('dev:' + cfg.dev); return { error: t.code === 'invalid_grant' ? 'team_owner' : 'google' }; }
+  const o = { at: t.access_token, exp: Date.now() + (t.expires_in || 3600) * 1000, dev: cfg.dev };
+  await KV.put('team:tok', JSON.stringify(o), { expirationTtl: Math.max(60, (t.expires_in || 3600) - 120) });
+  return o;
+}
 function okReturn(ret, allowed) {                   // the sign-in-finished page must be on the app's own site
   try { const u = new URL(ret); return u.protocol === 'https:' || u.hostname === 'localhost' ? allowed.includes(norm(u.origin)) && !u.username && !u.password : false; } catch (_) { return false; }
 }

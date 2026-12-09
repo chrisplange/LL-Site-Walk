@@ -499,8 +499,18 @@ body.editing{overflow:hidden}
 .coderow{margin:4px 0 12px}
 .coderow .row{margin-top:6px;gap:8px;flex-wrap:nowrap}
 .coderow .field{font:600 20px/1.2 ui-monospace,"SF Mono",Menlo,monospace;letter-spacing:.08em;min-width:0;flex:1}
+.coderow .field.plainf{font:inherit;font-size:16px;letter-spacing:normal}
+.teamh{font-size:11px;font-weight:600;color:var(--label2);text-transform:uppercase;letter-spacing:.09em;margin:16px 0 6px}
+.teamlist{list-style:none;margin:0 0 8px;padding:0;max-height:220px;overflow:auto}
+.teamlist li{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--sep)}
+.teamlist li span{display:flex;flex-direction:column;min-width:0}
+.teamlist li small{color:var(--label3);font-size:12px}
+.teamcode{font:600 26px/1.2 ui-monospace,"SF Mono",Menlo,monospace;letter-spacing:.08em;background:var(--content);border:1px solid var(--sep);border-radius:12px;padding:12px 14px;margin:8px 0;text-align:center;user-select:all;-webkit-user-select:all}
+#teamDlg .card{max-height:88vh;overflow:auto}
 .codeerr{color:var(--red)!important;font-size:13px!important;margin:6px 0 0!important}
 .linkbtn{align-self:flex-start;border:0;background:none;padding:6px 0;font-size:15px;color:var(--red);min-height:36px}
+.linkbtn.plain{color:var(--label);text-decoration:underline;text-underline-offset:3px;display:block}
+.btn.small{min-height:34px;padding:6px 12px;font-size:14px}
 /* ---------- exits: everything that fades in also fades out (vanish() in app.js adds .leaving) ---------- */
 .leaving{pointer-events:none}
 .hint{transition:color var(--t) var(--ease)}
@@ -729,7 +739,22 @@ body.editing{overflow:hidden}
       <span class="spacer"></span>
       <button class="btn" id="driveClose">Done</button>
     </div>
+    <form class="coderow" id="driveJoinRow" hidden>
+      <label class="fl" for="driveJoinCode">Invite code from the team owner</label>
+      <div class="row"><input class="field" id="driveJoinCode" autocomplete="off" autocapitalize="characters" autocorrect="off" maxlength="16" placeholder="7K3QM-9XD2A" spellcheck="false"><button class="btn primary" type="submit">Join</button></div>
+      <p class="codeerr" id="driveJoinErr" role="alert" hidden></p>
+    </form>
+    <button class="linkbtn plain" id="driveJoin" hidden>Join a team with an invite code</button>
+    <button class="linkbtn plain" id="driveTeam" hidden>Team backup…</button>
     <button class="linkbtn" id="driveOff" hidden>Disconnect</button>
+  </div>
+</div>
+
+<div class="modal" id="teamDlg" hidden role="dialog" aria-labelledby="teamTitle">
+  <div class="card">
+    <h3 id="teamTitle">Team backup</h3>
+    <div id="teamBody"></div>
+    <div class="row"><span class="spacer"></span><button class="btn" id="teamClose">Done</button></div>
   </div>
 </div>
 

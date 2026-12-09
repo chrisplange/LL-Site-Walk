@@ -3,7 +3,7 @@
    Everything is saved on the device first (IndexedDB), so it works with no signal. When the app is hosted with
    its sync server (_worker.js on Cloudflare), surveys also sync to the signed-in person's account. */
 
-const APP_VERSION = '2.12.0';
+const APP_VERSION = '2.13.0';
 /* Report header/footer text. Set `site` to a web address to show it in the footer. */
 /* Google Drive backup (see README → Google Drive backup). Empty = feature off.
    DRIVE_WORKER: the Cloudflare Worker's address (sign in once, never expires). Or, without a worker,
@@ -1938,7 +1938,8 @@ const drv = {
 const drvForget = () => { DRIVE.tok = ''; DRIVE.exp = 0; ls.set('drive.tok', 'null'); };
 const drvTokLive = () => !!DRIVE.tok && DRIVE.exp - 60e3 > Date.now();
 /* Worker mode: signed in as long as the device key works (passes are fetched silently). Browser-only: while the pass lasts. */
-const drvLive = () => DRV_MODE === 'worker' ? !!ls.get('drive.key', '') : drvTokLive();
+const drvTeam = () => DRV_MODE === 'worker' && !!ls.get('drive.team', '');   // a team member: backs up into the owner's Drive, no Google sign-in
+const drvLive = () => DRV_MODE === 'worker' ? !!ls.get('drive.key', '') || drvTeam() : drvTokLive();
 async function drvToken() {
   if (drvTokLive()) return;
   const key = ls.get('drive.key', '');
@@ -2026,8 +2027,9 @@ function drvPoll(v, id, end) {
 const drvDrops = () => { try { const a = JSON.parse(ls.get('drive.drop', '[]')); return Array.isArray(a) ? a : []; } catch (_) { return []; } };
 async function drvForgetKey() {                       // tell the server this device is done; retried until it hears it
   if (DRV_MODE !== 'worker') return;
-  for (const key of drvDrops()) {
-    try { const r = await wfetch('/forget', { headers: { Authorization: 'Bearer ' + key } }); if (r.ok || r.status === 401) ls.set('drive.drop', JSON.stringify(drvDrops().filter(k => k !== key))); } catch (_) { return; }
+  for (const key of drvDrops()) {                     // 'leave:<key>' is a team member leaving; the rest are this device's Drive keys
+    const leave = key.startsWith('leave:');
+    try { const r = await wfetch(leave ? '/team/leave' : '/forget', { headers: { Authorization: 'Bearer ' + (leave ? key.slice(6) : key) } }); if (r.ok || r.status === 401) ls.set('drive.drop', JSON.stringify(drvDrops().filter(k => k !== key))); } catch (_) { return; }
   }
 }
 function drvLib() {                                   // Google's sign-in script, fetched only when Drive backup is used
@@ -2079,7 +2081,7 @@ async function drvFolder() {
     try { const f = await (await gfetch(`${DRV_API}/${id}?fields=id,trashed`)).json(); if (!f.trashed) { DRIVE.folderOk = true; return id; } }
     catch (e) { if (e.auth || e.status !== 404) throw e; }
   }
-  const q = encodeURIComponent(`name='${DRV_FOLDER.replace(/'/g, "\\'")}' and mimeType='application/vnd.google-apps.folder' and trashed=false`);
+  const q = encodeURIComponent(`name='${DRV_FOLDER.replace(/'/g, "\\'")}' and mimeType='application/vnd.google-apps.folder' and 'root' in parents and trashed=false`);
   const found = (await (await gfetch(`${DRV_API}?q=${q}&fields=files(id)&pageSize=1`)).json()).files || [];
   id = found[0]?.id || (await (await gfetch(`${DRV_API}?fields=id`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ name: DRV_FOLDER, mimeType: 'application/vnd.google-apps.folder' }) })).json()).id;
@@ -2114,6 +2116,35 @@ async function drvPutOrNew(file, name, fileId, folder, key) {
     return drvPut(file, name, null, folder, key);                                   // deleted or binned in Drive: a new file
   }
 }
+/* Team member: the helper opens an upload slot in this person's folder in the team owner's Drive; the file goes straight there. */
+async function teamPut(file, name, key) {
+  const mk = ls.get('drive.team', '');
+  const ask = () => wfetch('/team/upload', { headers: { Authorization: 'Bearer ' + mk, 'Content-Type': 'application/json' }, body: JSON.stringify({ key, name, size: file.size }) });
+  let r = await ask();
+  if (r.status === 401) { await new Promise(ok => setTimeout(ok, 1500)); r = await ask(); }   // a second look before believing it
+  const o = await r.json().catch(() => ({}));
+  if (r.status === 401) {                             // removed by the owner: backup turns off here, with a word on why
+    if (ls.get('drive.team', '') !== mk) { const e = new Error('left'); e.auth = true; throw e; }   // already left or rejoined meanwhile
+    ls.set('drive.team', ''); ls.set('drive.teamName', ''); ls.set('drive.teamFolder', ''); ls.set('drive.on', ''); drv.setMap({});
+    const e = new Error('You were removed from the team, so Drive backup is off. Ask the team owner for a new invite to join again.'); e.auth = true;
+    toast(e.message, 6000); throw e;
+  }
+  if (!r.ok || !o.url) {
+    const e = new Error(o.error === 'team_owner' ? 'Team backup is paused: the team owner needs to reconnect Google Drive.' : o.error === 'no_team' ? 'The team has been closed by its owner.'
+      : o.error === 'too_big' ? 'This survey is too big for team backup (300 MB at most). Export it instead.' : o.error === 'too_many' ? 'Team backup has reached today’s limit of new files. It will carry on tomorrow.' : 'The backup server did not answer.');
+    e.status = r.status >= 500 || o.error === 'team_owner' ? 503 : r.status; throw e;
+  }
+  if (o.folder && o.folder !== ls.get('drive.teamFolder', '')) {   // a new folder (the old one was binned): every survey goes up again
+    if (ls.get('drive.teamFolder', '')) { drv.setMap({}); DRIVE.again = true; }
+    ls.set('drive.teamFolder', o.folder);
+  }
+  const ac = new AbortController(), t = setTimeout(() => ac.abort(), 60e3 + file.size / 50);
+  try {
+    const u = await fetch(o.url, { method: 'PUT', body: file, signal: ac.signal });
+    if (!u.ok) { const e = new Error('Google Drive said ' + u.status); e.status = u.status; throw e; }
+  } catch (e) { if (e.status) throw e; const x = new Error(ac.signal.aborted ? 'The upload timed out. It will try again.' : 'Could not reach Google Drive.'); x.net = true; throw x; }
+  finally { clearTimeout(t); }
+}
 const drvName = (s, ext) => `${(s.name || 'Untitled survey').replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 80)} (${s.id.slice(0, 6)}).${ext}`;
 /* Waits for a pause in editing, but never more than 3 minutes after the first change, so a long walk is backed up as it goes. */
 function driveSoon(ms = 45e3) {
@@ -2135,9 +2166,14 @@ async function driveWork(manual) {
   DRIVE.running = true; DRIVE.err = ''; renderDrive();
   let n = 0; const bad = [];
   try {
-    await drvToken();
-    DRIVE.folderOk = false;                            // checked every run: it may have been binned, deleted or swapped
-    let folder = await drvFolder();
+    const team = drvTeam();
+    let folder = '';
+    if (!team) {
+      await drvToken();
+      DRIVE.folderOk = false;                          // checked every run: it may have been binned, deleted or swapped
+      folder = await drvFolder();
+    }
+    const put = (f, name, id, key) => team ? teamPut(f, name, key).then(() => null) : drvPutOrNew(f, name, id, folder, key);
     const all = (await idb.all('surveys')).filter(s => !s.readonly);
     for (const s0 of all) {
       const map = drv.map(), e = map[s0.id] || {};
@@ -2149,13 +2185,13 @@ async function driveWork(manual) {
       try {
         if (stale) {
           const f = await whileBusy(() => exportSurvey(s0.id));
-          if (f) { e.fileId = await drvPutOrNew(f, drvName(s0, 'sitewalk'), e.fileId, folder, s0.id + ':file'); e.at = at; n++; }
+          if (f) { e.fileId = await put(f, drvName(s0, 'sitewalk'), e.fileId, s0.id + ':file'); e.at = at; n++; }
         }
         /* The report is built from the open survey, so check again right before: the user may have moved on. */
         if (pdfStale && S.cur && S.cur.id === s0.id && S.stops.length) {
           const blob = await whileBusy(() => buildReport(() => {}));
           if (S.cur && S.cur.id === s0.id) {
-            e.pdfId = await drvPutOrNew(new File([blob], 'r.pdf', { type: 'application/pdf' }), drvName(s0, 'pdf').replace(/\.pdf$/, ' report.pdf'), e.pdfId, folder, s0.id + ':pdf');
+            e.pdfId = await put(new File([blob], 'r.pdf', { type: 'application/pdf' }), drvName(s0, 'pdf').replace(/\.pdf$/, ' report.pdf'), e.pdfId, s0.id + ':pdf');
             e.pdfAt = at;
           }
         }
@@ -2164,7 +2200,7 @@ async function driveWork(manual) {
         bad.push(`${s0.name || 'Untitled survey'}: ${err.message || err}`);           // skip this one, carry on with the rest
       }
       const m2 = drv.map(); m2[s0.id] = { ...(m2[s0.id] || {}), ...e }; drv.setMap(m2); // merge: another tab may have written
-      folder = ls.get('drive.folder', folder);
+      if (!team) folder = ls.get('drive.folder', folder);
     }
     if (bad.length) { DRIVE.err = `Not backed up: ${bad.join('; ')}`; driveSoon(10 * 60e3); }
     else ls.set('drive.last', new Date().toISOString());
@@ -2196,13 +2232,18 @@ function renderDrive() {
   $('driveCodeErr').textContent = DRIVE.codeErr || ''; $('driveCodeErr').hidden = !DRIVE.codeErr;
   $('driveGo').textContent = DRIVE.pairing ? 'Start sign-in again' : !on ? 'Connect Google Drive' : wk ? 'Reconnect Google Drive' : 'Sign in to Google';
   $('driveGo').classList.toggle('primary', !DRIVE.pairing);
-  $('driveGo').hidden = on && !paused && !DRIVE.pairing;
-  $('driveInfo').textContent = `Saves every survey to an “${DRV_FOLDER}” folder in your Google Drive while the app is open.${wk ? ' You sign in once.' : ''} To restore one, import its file.`;
+  const tm = drvTeam(), tn = ls.get('drive.teamName', '');
+  $('driveGo').hidden = (on && !paused && !DRIVE.pairing) || tm;
+  $('driveInfo').textContent = tm ? `Saves every survey to your folder${tn ? ` (“${tn}”)` : ''} in the team’s Google Drive while the app is open. To restore one, ask the team owner for its file and import it.`
+    : `Saves every survey to an “${DRV_FOLDER}” folder in your Google Drive while the app is open.${wk ? ' You sign in once.' : ''} To restore one, import its file.`;
+  $('driveJoin').hidden = !wk || on || !!DRIVE.pairing || !$('driveJoinRow').hidden;
+  $('driveTeam').hidden = !wk || !on || tm || paused;
+  $('driveOff').textContent = tm ? 'Leave team' : 'Disconnect';
   $('driveNow').hidden = !on || paused; $('driveNow').disabled = DRIVE.running;
   $('driveOff').hidden = !on; $('drivePdfRow').hidden = !on; $('drivePdf').checked = ls.get('drive.pdf', '') === '1';
   const st = $('driveStat');
   st.hidden = !on && !DRIVE.pairing; st.classList.toggle('bad', !DRIVE.pairing && (!!DRIVE.err || paused));
-  st.textContent = DRIVE.pairing ? (DRIVE.needCode ? 'Signed in at Google. Paste the code the sign-in page showed you to finish.' : 'Waiting for Google… Finish signing in on the page that opened, then come back here. If that page didn’t open or you closed it, tap Start sign-in again.') : paused ? (wk ? 'Stopped: Drive access was removed. Reconnect to continue.' : 'Paused: Google sign-in has run out. Sign in to continue.') : DRIVE.running ? 'Backing up…' : DRIVE.err ? DRIVE.err : last ? `Last backup ${drvAgo(last)}.` : 'Connected. The first backup starts shortly.';
+  st.textContent = tm && !DRIVE.running && !DRIVE.err ? (last ? `Backing up to the team folder. Last backup ${drvAgo(last)}.` : 'Joined the team. The first backup starts shortly.') : DRIVE.pairing ? (DRIVE.needCode ? 'Signed in at Google. Paste the code the sign-in page showed you to finish.' : 'Waiting for Google… Finish signing in on the page that opened, then come back here. If that page didn’t open or you closed it, tap Start sign-in again.') : paused ? (wk ? 'Stopped: Drive access was removed. Reconnect to continue.' : 'Paused: Google sign-in has run out. Sign in to continue.') : DRIVE.running ? 'Backing up…' : DRIVE.err ? DRIVE.err : last ? `Last backup ${drvAgo(last)}.` : 'Connected. The first backup starts shortly.';
 }
 async function driveConnect() {
   const first = !drv.on();
@@ -2212,8 +2253,85 @@ async function driveConnect() {
 }
 function driveConnected(first) {
   if (first) { ls.set('drive.on', '1'); DRIVE.folderOk = false; }
+  if (ls.get('drive.teamOwner', '') === '1') teamCall('claim').catch(e => { if (e.code === 'not_owner') ls.set('drive.teamOwner', ''); });   // the team follows the owner to this new sign-in
   renderDrive(); driveRun(true);
 }
+/* ---------- Team backup: the owner's screen, and joining with an invite code ---------- */
+async function teamCall(op, body = {}, key = ls.get('drive.key', '')) {
+  const r = await wfetch('/team/' + op, { headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const o = await r.json().catch(() => ({}));
+  if (!r.ok) { const e = new Error(o.error || 'server'); e.code = o.error || 'server'; throw e; }
+  return o;
+}
+const TEAM_ERR = { not_owner: 'Only the Google account set as TEAM_OWNER_EMAIL in Cloudflare can run the team. Check you connected Drive with that account.',
+  team_off: 'Team backup isn’t switched on in the backup helper.', revoked: 'Drive access was removed. Reconnect Google Drive, then try again.',
+  origin: 'The backup server is not set up for this site.', no_name: 'Type the person’s name first.' };
+const teamMsg = e => TEAM_ERR[e.code] || (e.net ? 'Could not reach the backup server. Check the connection.' : 'Something went wrong (' + (e.code || e.message) + ').');
+async function renderTeam() {
+  const b = $('teamBody');
+  const say = (html) => { b.innerHTML = html; };
+  say('<p class="drivestat">Checking…</p>');
+  let st;
+  try { st = await teamCall('status'); } catch (e) { say(`<p class="drivestat bad">${esc(teamMsg(e))}</p>`); return; }
+  ls.set('drive.teamOwner', st.role === 'owner' ? '1' : '');     // the helper is the judge: another device may have taken the team
+  if (!st.enabled) {
+    say(`<p>Team backup lets colleagues back up into a folder in your Google Drive with an invite code, without signing in to Google.</p>
+      <p class="drivestat">It isn’t switched on yet. In Cloudflare, open the backup helper’s Settings → Variables and Secrets, add <b>TEAM_OWNER_EMAIL</b> (Text) with the Google address that should own the team folder, and click Deploy.</p>`);
+    return;
+  }
+  if (st.role !== 'owner') {
+    say(`<p>Colleagues you invite back up into <b>${esc(TEAM_FOLDER_NAME)}</b> in your Google Drive, each in a folder with their name. They don’t sign in to Google, and they can’t see anyone else’s files.</p>
+      ${st.owned ? '<p class="drivestat">A team folder already exists. Setting it up here moves the team to this device; it must be the same Google account.</p>' : ''}
+      <div class="row"><button class="btn primary" id="teamClaim">Set up the team folder</button></div><p class="codeerr" id="teamErr" role="alert" hidden></p>`);
+    $('teamClaim').onclick = async () => {
+      $('teamClaim').disabled = true;
+      try { await teamCall('claim'); ls.set('drive.teamOwner', '1'); renderTeam(); }
+      catch (e) { $('teamErr').textContent = teamMsg(e); $('teamErr').hidden = false; $('teamClaim').disabled = false; }
+    };
+    return;
+  }
+  let members = [];
+  try { members = (await teamCall('members')).members || []; } catch (e) { say(`<p class="drivestat bad">${esc(teamMsg(e))}</p>`); return; }
+  say(`<p>Colleagues back up into <b>${esc(TEAM_FOLDER_NAME)}</b> in your Google Drive, each in a folder with their name. Keep Drive connected on this device (or connect it again on another) for team backups to keep working.</p>
+    <h4 class="teamh">People</h4>
+    ${members.length ? `<ul class="teamlist">${members.map(m => `<li><span><b>${esc(m.name)}</b><small>joined ${esc(fmtDate(new Date(m.at).toISOString(), false))}</small></span><button class="btn small" data-rm="${esc(m.id)}" data-name="${esc(m.name)}">Remove</button></li>`).join('')}</ul>` : '<p class="drivestat">Nobody has joined yet.</p>'}
+    <h4 class="teamh">Invite someone</h4>
+    <form class="coderow" id="teamInvite"><label class="fl" for="teamName">Their name (used for their folder)</label>
+      <div class="row"><input class="field plainf" id="teamName" maxlength="60" autocomplete="off" placeholder="e.g. Sam Rivera"><button class="btn primary" type="submit">Create invite</button></div></form>
+    <div id="teamCode" hidden></div><p class="codeerr" id="teamErr" role="alert" hidden></p>`);
+  b.querySelectorAll('[data-rm]').forEach(x => (x.onclick = async () => {
+    if (!confirm(`Remove ${x.dataset.name} from the team? Their backups stop; files already in their folder stay in your Drive.`)) return;
+    x.disabled = true;
+    try { await teamCall('remove', { id: x.dataset.rm }); renderTeam(); } catch (e) { x.disabled = false; toast(teamMsg(e), 4000); }
+  }));
+  $('teamInvite').onsubmit = async ev => {
+    ev.preventDefault();
+    const name = $('teamName').value.trim(), err = $('teamErr'); err.hidden = true;
+    if (!name) { err.textContent = TEAM_ERR.no_name; err.hidden = false; return; }
+    try {
+      const o = await teamCall('invite', { name });
+      const shown = o.code.slice(0, 5) + '-' + o.code.slice(5);
+      const msg = `You're invited to back up your Observer surveys to the team folder. In Observer: ⚙ → Google Drive → Join a team with an invite code, then enter ${shown}\n\n${location.origin + location.pathname}`;
+      const box = $('teamCode'); box.hidden = false;
+      box.innerHTML = `<p>Invite for <b>${esc(o.name)}</b>. It works once, for ${o.days} days:</p><div class="teamcode">${esc(shown)}</div>
+        <div class="row">${navigator.share ? '<button class="btn primary" type="button" id="teamShare">Share invite</button>' : ''}<button class="btn" type="button" id="teamCopy">Copy</button></div>`;
+      $('teamName').value = '';
+      $('teamCopy').onclick = () => navigator.clipboard?.writeText(msg).then(() => toast('Invite copied'), () => toast('Copy the code by hand: ' + shown, 5000));
+      if ($('teamShare')) $('teamShare').onclick = () => navigator.share({ text: msg }).catch(() => {});
+    } catch (e) { err.textContent = teamMsg(e); err.hidden = false; }
+  };
+}
+const TEAM_FOLDER_NAME = 'Observer Team Backups';
+async function teamJoin(code) {
+  const c = code.toUpperCase().replace(/O/g, '0').replace(/[IL]/g, '1').replace(/[^0-9A-Z]/g, '');
+  if (c.length !== 10) throw new Error('The invite code has 10 letters and numbers, like 7K3QM-9XD2A.');
+  let o;
+  try { o = await teamCall('join', { code: c }, ''); }
+  catch (e) { throw new Error(e.code === 'bad_code' ? 'That invite code isn’t valid, or it has already been used. Ask the team owner for a new one.' : e.code === 'no_team' ? 'There’s no team to join yet.' : teamMsg(e)); }
+  ls.set('drive.team', o.key); ls.set('drive.teamName', o.name || ''); ls.set('drive.teamFolder', ''); drv.setMap({});
+  ls.set('drive.on', '1'); ls.set('drive.last', '');
+}
+
 (function attachDrive() {
   if (!DRV_MODE) { renderDrive(); return; }
   const closeDlg = () => { vanish($('driveDlg')); $('gearBtn').focus(); };   // a sign-in in progress keeps waiting
@@ -2232,6 +2350,20 @@ function driveConnected(first) {
   };
   window.addEventListener('storage', e => { if (e.key === 'drive.done' && DRIVE.kick) DRIVE.kick(); });
   $('driveClose').onclick = closeDlg;
+  $('driveJoin').onclick = () => { $('driveJoinRow').hidden = false; renderDrive(); $('driveJoinCode').focus(); };
+  $('driveJoinRow').onsubmit = async e => {
+    e.preventDefault();
+    const btn = $('driveJoinRow').querySelector('button'), err = $('driveJoinErr'); btn.disabled = true; err.hidden = true;
+    try {
+      await teamJoin($('driveJoinCode').value);
+      $('driveJoinCode').value = ''; $('driveJoinRow').hidden = true;
+      renderDrive(); toast(`Joined the team${ls.get('drive.teamName', '') ? ' as ' + ls.get('drive.teamName', '') : ''}. Backing up now.`); driveRun(true);
+    } catch (x) { err.textContent = x.message; err.hidden = false; }
+    finally { btn.disabled = false; }
+  };
+  $('driveTeam').onclick = () => { vanish($('driveDlg')); appear($('teamDlg')); renderTeam(); $('teamClose').focus(); };
+  $('teamClose').onclick = () => { vanish($('teamDlg')); renderDrive(); appear($('driveDlg')); };
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('teamDlg').hidden) $('teamClose').click(); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('driveDlg').hidden) closeDlg(); });
   $('driveGo').onclick = driveConnect;
   $('driveBannerGo').onclick = () => DRIVE.pairing ? openDlg() : driveConnect();
@@ -2240,9 +2372,16 @@ function driveConnected(first) {
   $('driveOff').onclick = () => {
     ls.set('drive.on', ''); ls.set('drive.last', ''); clearTimeout(DRIVE.timer); DRIVE.err = ''; DRIVE.pairing = null; DRIVE.needCode = false; ls.set('drive.pend', ''); ls.set('drive.done', '');
     let revoked = false;
+    const wasTeam = drvTeam(), owner = ls.get('drive.teamOwner', '') === '1';
+    if (wasTeam) {
+      const k = ls.get('drive.team', ''); ls.set('drive.team', ''); ls.set('drive.teamName', ''); ls.set('drive.teamFolder', ''); drv.setMap({});
+      if (k) { ls.set('drive.drop', JSON.stringify([...drvDrops(), 'leave:' + k])); drvForgetKey(); }   // retried until the helper hears it
+      drvForget(); renderDrive(); toast('You left the team. Backups already in the team folder stay there.', 5000); return;
+    }
     if (DRV_MODE === 'worker') {                      // this device only: other devices signed in to the same Google account keep backing up
       const key = ls.get('drive.key', ''); ls.set('drive.key', '');
       if (key) { ls.set('drive.drop', JSON.stringify([...drvDrops(), key])); drvForgetKey(); }
+      if (owner) { drvForget(); renderDrive(); toast('Drive backup is off on this device. Team backups pause until you connect Google Drive again here or on another device.', 6000); return; }
     } else {
       revoked = drvTokLive() && !!window.google?.accounts?.oauth2;
       if (revoked) try { google.accounts.oauth2.revoke(DRIVE.tok, () => {}); } catch (_) {}

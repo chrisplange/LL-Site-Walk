@@ -111,6 +111,22 @@ Put the Worker's address in `DRIVE_WORKER` (Observer uses `https://observer-driv
 
 To remove the app's access later from Google's side, use **Security → Third-party connections** in your Google Account; the app then shows **Reconnect**.
 
+### Team backup (optional, needs the helper)
+
+Colleagues can back up into a folder in **your** Google Drive, without signing in to Google themselves. Each person gets their own folder inside **Observer Team Backups**, named after them. They can only add files to their own folder; they can't see your Drive or each other's files.
+
+1. In Cloudflare, open the helper: **Settings → Variables and Secrets → Add**. Type **Text**, name `TEAM_OWNER_EMAIL`, value: the Google address that owns the team folder. Click **Deploy**.
+2. In the app, connect Google Drive with that account, then **⚙ → Google Drive → Team backup… → Set up the team folder**.
+3. Type a colleague's name and tap **Create invite**. Send them the code (it works once, for 7 days).
+4. On their phone they install Observer and tap **⚙ → Google Drive → Join a team with an invite code**.
+
+Good to know:
+- Keep Google Drive connected on at least one of your devices. If you disconnect everywhere, team backups pause until you connect again; colleagues stay in the team.
+- **Remove** in the team screen stops a person's backups. An upload Google had already started for them can still finish, so to be sure, also bin their folder in Drive.
+- Each upload is one survey file or report, at most 300 MB, and each person can add at most 300 new files a day.
+- Changing `TEAM_OWNER_EMAIL` closes the current team. Colleagues then need new invites.
+- To restore a colleague's survey, download its file from their folder and send it to them to **Import**.
+
 ## Moving a survey to another device
 
 1. On the device that has the survey, open it and go to **Survey settings → Export survey file**. This packs the plan sheets, pins, photos, arrows, dimensions and notes into one `.sitewalk` file.
