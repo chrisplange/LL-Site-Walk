@@ -1,4 +1,5 @@
-/* Observer: Connectivity chip, install prompt, sign-in, service worker and updates. */
+/* Connectivity chip, install prompt, sign-in, service worker and updates. */
+import { BRAND } from './config.js';
 import { $, ls, toast, vanish } from './util.js';
 import { BUSY, S } from './state.js';
 import { G } from './plan.js';
@@ -10,9 +11,9 @@ import { SYNC } from './sync.js';
    while the first setup runs, red "Not ready" if setup failed, stalled (20 s online) or there's no signal yet. */
 let swReady = false, swFailed = !('serviceWorker' in navigator), swStalled = false;
 const NET_INFO = {
-  ready: 'Ready. Observer works with no signal and saves everything on this device.',
-  setup: 'Saving Observer for offline use. Keep it open with a signal for a moment.',
-  fail: 'Not ready for offline use yet. Open Observer with a signal and keep it open for a moment. Surveys still save on this device.'
+  ready: `Ready. ${BRAND.name} works with no signal and saves everything on this device.`,
+  setup: `Saving ${BRAND.name} for offline use. Keep it open with a signal for a moment.`,
+  fail: `Not ready for offline use yet. Open ${BRAND.name} with a signal and keep it open for a moment. Surveys still save on this device.`
 };
 const netState = () => swReady ? 'ready' : (swFailed || !navigator.onLine || swStalled) ? 'fail' : 'setup';
 function renderNet() {
@@ -32,7 +33,7 @@ function renderInstall() {
   const b = $('installBanner');
   if (isStandalone() || ls.get('installDismissed', '') === '1') { b.hidden = true; return; }
   if (isIOS()) { $('installText').innerHTML = 'To install, tap <b>Share</b> in Safari, then <b>Add to Home Screen</b>.'; b.hidden = false; }
-  else if (deferredPrompt) { $('installText').textContent = 'Install Observer so it opens without a signal.'; $('installGo').hidden = false; b.hidden = false; }
+  else if (deferredPrompt) { $('installText').textContent = `Install ${BRAND.name} so it opens without a signal.`; $('installGo').hidden = false; b.hidden = false; }
 }
 
 /* Team sign-in (when the app is hosted behind a sign-in such as Cloudflare Access).

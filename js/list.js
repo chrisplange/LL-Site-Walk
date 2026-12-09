@@ -1,4 +1,4 @@
-/* Observer: Start screen: my surveys, team surveys, expiry warnings, new survey form. */
+/* Start screen: my surveys, team surveys, expiry warnings, new survey form. */
 import { APP_VERSION } from './config.js';
 import { $, appear, esc, fmtDate, ls, storageMsg, toast, uid, vanish } from './util.js';
 import { idb } from './db.js';

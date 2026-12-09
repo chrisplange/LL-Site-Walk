@@ -1,5 +1,5 @@
-/* Observer: Handing files over: the report/file ready sheet, survey files (.sitewalk) export, export all and import. */
-import { APP_VERSION } from './config.js';
+/* Handing files over: the report/file ready sheet, survey files (.sitewalk) export, export all and import. */
+import { APP_VERSION, BRAND } from './config.js';
 import { $, appear, esc, fmtDate, storageMsg, toast, uid, vanish } from './util.js';
 import { dropURL, idb } from './db.js';
 import { S, whileBusy } from './state.js';
@@ -62,13 +62,13 @@ async function exportSurvey(id = S.cur?.id) {
 }
 
 function parseSurveyFile(buf) {
-  const bad = new Error('That is not an Observer survey file.');
+  const bad = new Error(`That is not ${/^[AEIOU]/i.test(BRAND.name) ? 'an' : 'a'} ${BRAND.name} survey file.`);
   if (buf.byteLength < 10 || new TextDecoder().decode(new Uint8Array(buf, 0, 6)) !== SW_MAGIC) throw bad;
   const hl = new DataView(buf, 6, 4).getUint32(0, true);
   if (10 + hl > buf.byteLength) throw bad;
   let h; try { h = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 10, hl))); } catch (_) { throw bad; }
   if (h.app !== 'sitewalk' || !h.survey?.id || !Array.isArray(h.stops) || !Array.isArray(h.blobs)) throw bad;
-  if (h.format > 1) throw new Error('This file came from a newer version of Observer. Update the app on this device (open it with a signal), then import again.');
+  if (h.format > 1) throw new Error(`This file came from a newer version of ${BRAND.name}. Update the app on this device (open it with a signal), then import again.`);
   return { h, start: 10 + hl };
 }
 /* mode: 'new' (not on this device yet), 'replace' (overwrite the copy here), 'copy' (keep both) */
@@ -193,7 +193,7 @@ function start() {
   $('readyShare').onclick = async () => {
     const files = readyList(); if (!files.length) return;
     try {
-      await navigator.share({ files, title: files.length > 1 ? 'Observer surveys' : (S.cur?.name || 'Site survey') });
+      await navigator.share({ files, title: files.length > 1 ? BRAND.name + ' surveys' : (S.cur?.name || 'Site survey') });
       if (EXALL.ids.length > EXALL.i) { $('readyShare').hidden = true; $('readyInfo').textContent = 'Saved. Tap Next batch for the rest.'; }
       else { vanish($('ready')); if (EXALL.ids.length) { toast('All surveys exported.', 3000); EXALL.ids = []; } }
     } catch (e) { if (e.name !== 'AbortError') toast('Sharing did not work here. Use Save / open instead.'); }

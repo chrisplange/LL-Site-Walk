@@ -1,4 +1,4 @@
-/* Observer: Sync with the Cloudflare sync server, when the app is hosted with one. */
+/* Sync with the Cloudflare sync server, when the app is hosted with one. */
 import { $, fmtDate, ls, toast } from './util.js';
 import { dropURL, idb } from './db.js';
 import { idleCheck, S } from './state.js';

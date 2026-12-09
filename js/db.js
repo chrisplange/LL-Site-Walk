@@ -1,4 +1,5 @@
-/* Observer: Storage on the device (IndexedDB): surveys, pins and photo/plan blobs. */
+/* Storage on the device (IndexedDB): surveys, pins and photo/plan blobs. */
+import { BRAND } from './brand.js';
 import { uid } from './util.js';
 
 /* ---------------- storage (IndexedDB) ---------------- */
@@ -6,7 +7,7 @@ let dbp = null;
 function openDB() {
   if (dbp) return dbp;
   dbp = new Promise((res, rej) => {
-    const r = indexedDB.open('sitewalk', 1);
+    const r = indexedDB.open(BRAND.db, 1)   // version 1 for good: an older copy of the app can always open it;
     r.onupgradeneeded = () => {
       const d = r.result;
       if (!d.objectStoreNames.contains('surveys')) d.createObjectStore('surveys', { keyPath: 'id' });

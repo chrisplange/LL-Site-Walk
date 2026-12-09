@@ -1,4 +1,4 @@
-/* Observer: Survey settings panel. */
+/* Survey settings panel. */
 import { $, esc, fmtDate, ls, toast, twoTap } from './util.js';
 import { dropURL, idb } from './db.js';
 import { S, touch } from './state.js';

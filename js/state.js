@@ -1,4 +1,4 @@
-/* Observer: The open survey and app-wide state, plus saving the open survey. */
+/* The open survey and app-wide state, plus saving the open survey. */
 import { $, storageMsg, toast } from './util.js';
 import { idb } from './db.js';
 import { driveSoon } from './drive.js';

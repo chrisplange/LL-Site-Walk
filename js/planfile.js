@@ -1,4 +1,4 @@
-/* Observer: Loading a plan from a PDF or an image, and choosing PDF pages. */
+/* Loading a plan from a PDF or an image, and choosing PDF pages. */
 import { $, ctx2d, dropCanvas, esc, shrink, toast, uid } from './util.js';
 import { dropURL, idb, putBlob } from './db.js';
 import { S, touch, whileBusy } from './state.js';

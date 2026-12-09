@@ -1,13 +1,16 @@
-/* Observer: Small helpers: DOM lookup, escaping, toasts, show/hide animation, image shrinking. */
+/* Small helpers: DOM lookup, escaping, toasts, show/hide animation, image shrinking. */
+
+import { BRAND } from './brand.js';
 
 /* ---------------- helpers ---------------- */
 /** @type {(id: string) => any} Typed loosely: elements are inputs, buttons, images… and the code knows which. */
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
+/* Settings saved on the device. Every key gets the brand's prefix, so two brands on one web address keep apart. */
 const ls = {
-  get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch (_) { return d; } },
-  set(k, v) { try { localStorage.setItem(k, v); } catch (_) {} }
+  get(k, d) { try { const v = localStorage.getItem(BRAND.lsPrefix + k); return v == null ? d : v; } catch (_) { return d; } },
+  set(k, v) { try { localStorage.setItem(BRAND.lsPrefix + k, v); } catch (_) {} }
 };
 function fmtDate(iso, withTime = true) {
   if (!iso) return '';

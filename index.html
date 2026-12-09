@@ -17,7 +17,7 @@
 <link rel="preload" href="fonts/inter-var.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/TimelessSerif-Medium.woff2" as="font" type="font/woff2" crossorigin>
 <script>
-/* Theme: same scheme as Hoplite. observer.theme = auto | linen | dark → <html data-theme="linen|dark">. Linen is the default. */
+/* Theme: same scheme as Hoplite. KEY = auto | linen | dark → <html data-theme="linen|dark">. Linen is the default. */
 (function () {
   var KEY = 'observer.theme', t = 'linen', mq = window.matchMedia ? matchMedia('(prefers-color-scheme: dark)') : null;
   try { t = localStorage.getItem(KEY) || 'linen'; } catch (e) {}
@@ -28,7 +28,7 @@
   }
   apply();
   if (mq) (mq.addEventListener ? mq.addEventListener('change', function () { if (t === 'auto') apply(); }) : mq.addListener(function () { if (t === 'auto') apply(); }));
-  window.observerTheme = { get: function () { return t; }, set: function (v) { t = v; try { localStorage.setItem(KEY, v); } catch (e) {}
+  window.appTheme = { get: function () { return t; }, set: function (v) { t = v; try { localStorage.setItem(KEY, v); } catch (e) {}
     var still = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (document.startViewTransition && !still) document.startViewTransition(apply); else apply(); } };
 })();
@@ -39,9 +39,9 @@
   });
 </script>
 <style>
-/* Observer — Swiss-structured UI on Hoplite's Linen / Dark tokens.
+/* Swiss-structured UI on Hoplite's Linen / Dark tokens.
    Layout: one-column field tool. Survey list → survey (plan with numbered pins, stop log, full-screen stop editor).
-   Theme: <html data-theme="linen|dark">, chosen in Appearance (localStorage observer.theme = auto | linen | dark). */
+   Theme: <html data-theme="linen|dark">, chosen in Appearance (localStorage KEY in the script above = auto | linen | dark). */
 @font-face{font-family:"Inter";src:url(fonts/inter-var.woff2) format("woff2");font-weight:100 900;font-style:normal;font-display:swap}
 /* Wordmark only. Timeless Serif, Timeless Free Font License: see fonts/TimelessSerif-LICENSE.pdf */
 @font-face{font-family:"Timeless Serif";src:url(fonts/TimelessSerif-Medium.woff2) format("woff2");font-weight:500;font-style:normal;font-display:block}
@@ -725,7 +725,7 @@ body.editing{overflow:hidden}
 <div class="modal" id="driveDlg" hidden role="dialog" aria-labelledby="driveTitle">
   <div class="card">
     <h3 id="driveTitle">Google Drive backup</h3>
-    <p id="driveInfo">Saves every survey to an “Observer Backups” folder in your Google Drive while the app is open. To restore one, import its file.</p>
+    <p id="driveInfo"></p>
     <label class="check" id="drivePdfRow" hidden><input type="checkbox" id="drivePdf"> Also save the PDF report of the open survey</label>
     <p class="drivestat" id="driveStat" hidden></p>
     <form class="coderow" id="driveCodeRow" hidden>

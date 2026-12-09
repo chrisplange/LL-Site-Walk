@@ -1,4 +1,4 @@
-/* Observer: Photos on a pin: adding, the photo viewer, photo names and arrow annotations. */
+/* Photos on a pin: adding, the photo viewer, photo names and arrow annotations. */
 import { $, appear, shrink, storageMsg, toast, twoTap, vanish } from './util.js';
 import { blobURL, dropURL, idb, putBlob } from './db.js';
 import { S, sel, whileBusy } from './state.js';

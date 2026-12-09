@@ -1,4 +1,4 @@
-/* Observer: Placing pins on the plan (tap, press and hold, drag), Move pin, and the pin list. */
+/* Placing pins on the plan (tap, press and hold, drag), Move pin, and the pin list. */
 import { $, esc, fmtDate, toast } from './util.js';
 import { dimsText, hasDims } from './dims.js';
 import { hydrate } from './db.js';

@@ -1,4 +1,4 @@
-/* Observer: Building the PDF report. */
+/* Building the PDF report. */
 import { BRAND } from './config.js';
 import { ctx2d, dropCanvas, fmtDate, loadImg } from './util.js';
 import { dimsText, dimVal, hasDims } from './dims.js';

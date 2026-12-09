@@ -1,4 +1,4 @@
-/* Observer: Google Drive backup, and the Google Drive dialog under the gear menu. */
+/* Google Drive backup, and the Google Drive dialog under the gear menu. */
 import { BRAND, DRIVE_CLIENT_ID, DRIVE_WORKER } from './config.js';
 import { $, appear, ls, toast, vanish } from './util.js';
 import { idb } from './db.js';
@@ -9,7 +9,7 @@ import { renderTeam, teamCall, teamJoin } from './team.js';
 
 /* ---------------- Google Drive backup ----------------
    While the app is open and signed in, each survey that changed is packed (the same .sitewalk file as Export) and
-   saved to an "Observer Backups" folder in the user's Drive; one file per survey, updated in place. Uses the
+   saved to a "<app name> Backups" folder in the user's Drive; one file per survey, updated in place. Uses the
    drive.file scope, so the app can only ever see the files and folder it made. Google gives a browser app a
    one-hour pass with no refresh, so when it runs out the app pauses and asks for a tap to sign in again. */
 const DRIVE = { running: false, timer: 0, tok: '', exp: 0, lib: null, client: null, err: '', folderOk: false, pend: null };

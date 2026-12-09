@@ -12,7 +12,7 @@ Not included:
 - `qcms_bg.wasm` and `iccs/` (colour profiles): pdf.js only uses them when its worker fetches files itself. Colours
   come out as they did with pdf.js 3.
 - The `*_nowasm_fallback.js` decoders: every supported phone runs WebAssembly.
-- `quickjs-eval`: for scripts inside PDFs, which Observer never runs.
+- `quickjs-eval`: for scripts inside PDFs, which the app never runs.
 
 To update: copy the same files from a newer `pdfjs-dist`, change the version here and in `js/pdfjs.js`, change
 `VERSION` in `sw.js`, and run the tests.
