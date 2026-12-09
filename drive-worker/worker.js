@@ -43,7 +43,10 @@ export default {
     const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...(okOrigin || status >= 400 ? cors : {}) } });
     try {
       if (req.method === 'OPTIONS') return new Response(null, { status: okOrigin ? 204 : 403, headers: okOrigin ? cors : {} });
-      if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !env.DRIVE_KV) return url.pathname.startsWith('/auth/') ? page('The backup helper is not set up yet (its Google settings or storage are missing).', 500) : json({ error: 'not_configured' }, 500);
+      // Names only, never values: says which setting the Worker can't see, so it's quick to fix in Cloudflare.
+      const missing = [['GOOGLE_CLIENT_ID', 'a Text variable'], ['GOOGLE_CLIENT_SECRET', 'a Secret'], ['DRIVE_KV', 'a KV namespace binding'], ['ALLOWED_ORIGINS', 'a Text variable']]
+        .filter(([k]) => !env[k] || (typeof env[k] === 'string' && !env[k].trim()));
+      if (missing.length) return url.pathname.startsWith('/auth/') ? page('The backup helper is not set up yet. In Cloudflare, this Worker → Settings is missing: ' + missing.map(([k, t]) => `${k} (${t})`).join(', ') + '. Add it, click Deploy, then reload this page.', 500) : json({ error: 'not_configured', missing: missing.map(([k]) => k) }, 500);
       const KV = env.DRIVE_KV, redirect = url.origin + '/auth/callback';
 
       if (req.method === 'GET' && url.pathname === '/auth/start') {
