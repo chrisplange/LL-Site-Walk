@@ -14,9 +14,10 @@ export default defineConfig({
     trace: 'retain-on-failure',
   },
   projects: [
-    // A phone-sized Chromium window. The app is used on iPhones too; WebKit can be added here
-    // (`npx playwright install webkit`) to run the same tests in Safari's engine.
+    // The same tests in a phone-sized window, in Chrome's engine and in Safari's (WebKit, as on iPhone and iPad).
+    // To run only one: `npm test -- --project=chromium`.
     { name: 'chromium', use: { browserName: 'chromium', viewport: { width: 412, height: 860 } } },
+    { name: 'webkit', use: { browserName: 'webkit', viewport: { width: 412, height: 860 } } },
   ],
   webServer: {
     command: `node tests/serve.js ${PORT}`,

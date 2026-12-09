@@ -6,6 +6,7 @@ export { expect };
 export const PLAN_PNG = 'icons/icon-512.png';
 export const PHOTO_A = 'icons/icon-192.png';
 export const PHOTO_B = 'icons/apple-touch-icon.png';
+export const PLAN_PDF_3_PAGES = 'tests/fixtures/plans-3-pages.pdf';   // sheets labelled Level 1, Level 2, Roof
 
 /* `page` fails the test on any uncaught error in the app, the most common sign of a broken change. */
 export const test = base.extend({
@@ -71,7 +72,8 @@ export async function closePin(page) {
   await expect(page.locator('#sheet')).toBeHidden();
 }
 
-/** The pin list under the plan, one entry per pin: its number and location. */
+/** The pin list under the plan, one entry per pin: its number and location. It can lag a moment behind a tap:
+    check it with expect.poll(() => pinList(page)), which retries, rather than expect(await pinList(page)). */
 export async function pinList(page) {
   return page.locator('#stopList .stop').evaluateAll(els => els.map(e => ({
     n: e.querySelector('.num')?.textContent.trim(),
@@ -124,14 +126,4 @@ export async function readPdf(page, bytes) {
     await pdf.destroy();
     return pages;
   }, Buffer.from(bytes).toString('base64'));
-}
-
-/** Makes a PDF site plan with one labelled page per name, using the browser's own PDF printing. */
-export async function makePlanPdf(browser, names) {
-  const page = await browser.newPage();
-  await page.setContent(`<style>@page{size:letter landscape;margin:0}div{height:8.4in;box-sizing:border-box;overflow:hidden;border:6px solid #000;
-    font:48px sans-serif;padding:40px}div+div{page-break-before:always}</style>${names.map(n => `<div>${n}</div>`).join('')}`);
-  const pdf = await page.pdf({ format: 'Letter', landscape: true, printBackground: true });
-  await page.close();
-  return pdf;
 }

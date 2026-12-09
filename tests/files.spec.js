@@ -30,7 +30,7 @@ test('export a survey, delete it, and import it back with everything intact', as
 
   await card.click();
   await expect(page.locator('#mapInner img').first()).toBeVisible();
-  expect(await pinList(page)).toEqual([{ n: '1', zone: 'Viewing deck', issue: true }]);
+  await expect.poll(() => pinList(page)).toEqual([{ n: '1', zone: 'Viewing deck', issue: true }]);
   await page.locator('#mapInner .pin').click();
   await expect(page.locator('#sNote')).toHaveValue('Needs power');
   await expect(page.locator('#sPhotos img')).toHaveCount(2);

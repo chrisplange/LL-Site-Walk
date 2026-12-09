@@ -182,7 +182,7 @@ There's no build step: the browser loads the files in `js/` as they are, as stan
 
 ### Tests
 
-The tests drive the app in a real browser (Chromium, through Playwright) and check the things that matter most on site:
+The tests drive the app in real browsers through Playwright, each one twice: in Chromium (Chrome's engine) and WebKit (Safari's engine, as on iPhone and iPad) and check the things that matter most on site:
 
 | File | What it checks |
 |---|---|
@@ -197,9 +197,11 @@ To run them (needs Node.js 20 or newer):
 
 ```bash
 npm install
-npx playwright install chromium
+npx playwright install chromium webkit
 npm test
 ```
+
+To run in one browser only, use `npm test -- --project=chromium` (or `webkit`). WebKit here is Safari's engine on Linux or macOS, not an iPhone, so a quick check on a real phone is still worthwhile for anything touch- or camera-related.
 
 `npm run check` runs the type check over every file and prints nothing when all is well. Both run on GitHub for every push (`.github/workflows/test.yml`). When a test fails there, the run keeps a report under **Artifacts** with a step-by-step trace of what the browser saw.
 

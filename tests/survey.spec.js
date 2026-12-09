@@ -1,5 +1,5 @@
 // Making a survey: plans, sheets, pins and photos, and that it is all still there after closing the app.
-import { test, expect, openApp, newSurvey, loadPlan, dropPin, addPinNoPlan, fillPin, closePin, pinList, makePlanPdf, PHOTO_A, PHOTO_B } from './helpers.js';
+import { test, expect, openApp, newSurvey, loadPlan, dropPin, addPinNoPlan, fillPin, closePin, pinList, PLAN_PDF_3_PAGES, PHOTO_A, PHOTO_B } from './helpers.js';
 
 test('a survey with a plan: drop pins, add photos, and find it all again after reopening', async ({ page }) => {
   await openApp(page);
@@ -25,7 +25,7 @@ test('a survey with a plan: drop pins, add photos, and find it all again after r
   await expect(page.locator('#surveyList .scard')).toHaveCount(1);
   await expect(page.locator('#surveyList .scard')).toContainText('2 pins · 2 photos · 1 issue');
   await page.locator('#surveyList .scard').click();
-  expect(await pinList(page)).toEqual([
+  await expect.poll(() => pinList(page)).toEqual([
     { n: '1', zone: 'Viewing deck', issue: false },
     { n: '2', zone: 'Gate', issue: true },
   ]);
@@ -46,17 +46,16 @@ test('a survey with no plan: add pins one after another', async ({ page }) => {
     await fillPin(page, { location });
     await closePin(page);
   }
-  expect((await pinList(page)).map(p => p.zone)).toEqual(['North parapet', 'Plant room']);
+  await expect.poll(async () => (await pinList(page)).map(p => p.zone)).toEqual(['North parapet', 'Plant room']);
 
   await page.click('#backBtn');
   await expect(page.locator('#surveyList .scard')).toContainText('2 pins · 0 photos · no plan');
 });
 
-test('a multi-page PDF plan: pick sheets, and each pin stays on its own sheet', async ({ page, browser }) => {
-  const pdf = await makePlanPdf(browser, ['Level 1', 'Level 2', 'Roof']);
+test('a multi-page PDF plan: pick sheets, and each pin stays on its own sheet', async ({ page }) => {
   await openApp(page);
   await newSurvey(page, 'Office fit-out');
-  await page.setInputFiles('#mapFile', { name: 'plans.pdf', mimeType: 'application/pdf', buffer: pdf });
+  await page.setInputFiles('#mapFile', PLAN_PDF_3_PAGES);
 
   // The page picker shows every page; pick the first two
   const pages = page.locator('#sheetGrid button');
