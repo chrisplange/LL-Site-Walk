@@ -160,7 +160,7 @@ Without sync, finish a survey on one device before carrying on with it on the ot
 
 ## Working on the code
 
-There's no build step: the browser loads the files in `js/` as they are, as standard JavaScript modules (`<script type="module">`). Edit a file, refresh the page and you see the change. To try the app on your computer, serve the folder over http (for example `npx serve .`) rather than opening `index.html` as a file, because browsers don't load modules from `file://`.
+There's no build step: the browser loads the files in `js/` as they are, as standard JavaScript modules (`<script type="module">`). Edit a file, refresh the page and you see the change. To try the app on your computer, run `node tests/serve.js` and open http://localhost:8080. Opening `index.html` as a file doesn't work, because browsers don't load modules from `file://`.
 
 | File | What's in it |
 |---|---|
@@ -178,4 +178,29 @@ There's no build step: the browser loads the files in `js/` as they are, as stan
 
 - **Loading order.** When a module loads, it only defines things. Its event handlers are set up in its `start()` function, and `main.js` calls each module's `start()`. Modules use each other's functions freely in both directions, and this rule keeps that safe. Put new start-up code in the module's `start()`, not at the top level.
 - **New files** must also be added to the `ASSETS` list in `sw.js`, or the app won't open offline.
-- **Checking for mistakes.** `jsconfig.json` turns on type checking in VS Code, which underlines misspelled names, missing imports and wrong arguments. Nothing is compiled. To check every file at once, run `npx -p typescript tsc -p jsconfig.json` (it should print nothing). `js/globals.d.ts` describes the libraries in `vendor/` for the checker; the browser never loads it.
+- **Checking for mistakes.** `jsconfig.json` turns on type checking in VS Code, which underlines misspelled names, missing imports and wrong arguments. Nothing is compiled. `js/globals.d.ts` describes the libraries in `vendor/` for the checker; the browser never loads it.
+
+### Tests
+
+The tests drive the app in a real browser (Chromium, through Playwright) and check the things that matter most on site:
+
+| File | What it checks |
+|---|---|
+| `tests/app.spec.js` | The app opens, and opens again with no signal once it has been loaded |
+| `tests/survey.spec.js` | Plan and no-plan surveys; dropping pins where you tap; photos; multi-page PDF plans with pins on each sheet; zooming past 8× on PDF sheets; everything still there after closing the app |
+| `tests/report.spec.js` | The PDF report contains the survey, its pins, notes, room dimensions and the Issues list |
+| `tests/files.spec.js` | Exporting a `.sitewalk` file and importing it back with photos intact; importing a survey that's already there; refusing a file that isn't a survey |
+
+Any uncaught error in the app also fails a test.
+
+To run them (needs Node.js 20 or newer):
+
+```bash
+npm install
+npx playwright install chromium
+npm test
+```
+
+`npm run check` runs the type check over every file and prints nothing when all is well. Both run on GitHub for every push (`.github/workflows/test.yml`). When a test fails there, the run keeps a report under **Artifacts** with a step-by-step trace of what the browser saw.
+
+`package.json` and `tests/` are for development only. The app doesn't use them, and they can be left out when copying the app to a host.
