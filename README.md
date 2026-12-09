@@ -109,7 +109,7 @@ If you change the helper's code, paste the new `drive-worker/worker.js` into **E
 
 ### Step 3: Turn it on in the app
 
-Put the Worker's address in `DRIVE_WORKER` (Observer uses `https://observer-drive.chrisplange.workers.dev`) in `js/config.js`, then change `VERSION` in `sw.js` and publish. Without the helper, put the client ID in `DRIVE_CLIENT_ID` instead. Neither value is a secret. Until one of them is filled in, the Google Drive option doesn't appear in the app.
+Put the Worker's address in `DRIVE_WORKER` (Observer uses `https://observer-drive.chrisplange.workers.dev`) in `js/brand.js`, then change `VERSION` in `sw.js` and publish. Without the helper, put the client ID in `DRIVE_CLIENT_ID` instead. Neither value is a secret. Until one of them is filled in, the Google Drive option doesn't appear in the app.
 
 To remove the app's access later from Google's side, use **Security → Third-party connections** in your Google Account; the app then shows **Reconnect**.
 
@@ -145,8 +145,8 @@ Without sync, finish a survey on one device before carrying on with it on the ot
 
 - **Data lives only on that phone** unless Google Drive backup (or sync) is on. If the app is deleted from the Home Screen, its surveys go with it. Share the report or export the survey file before you remove the app or switch phones.
 - **Use the Home Screen icon, not a Safari tab.** iPhone can clear data for websites that haven't been opened in a while, but it doesn't do that for installed Home Screen apps.
-- **Report header/footer:** Set by the `BRAND` line in `js/config.js` (name, tagline and an optional web address). Edit them there.
-- **Updating the app:** Replace the files on the host, then change `VERSION` at the top of `sw.js` (for example `observer-2.13.2`) and `APP_VERSION` in `js/config.js` to match. `APP_VERSION` is the number shown at the bottom of the Surveys screen. From v1.7.3 on, phones check for updates whenever the app is opened or brought back to the screen with a signal, and switch to the new version on their own (after you close any pin or photo you have open). Existing surveys are kept.
+- **Report header/footer:** Set by `BRAND` in `js/brand.js` (name, tagline and an optional web address). Edit them there.
+- **Updating the app:** Replace the files on the host, then change `VERSION` at the top of `sw.js` (for example `observer-2.15.1`) and `APP_VERSION` in `js/config.js` to match (a test checks they agree). `APP_VERSION` is the number shown at the bottom of the Surveys screen. From v1.7.3 on, phones check for updates whenever the app is opened or brought back to the screen with a signal, and switch to the new version on their own (after you close any pin or photo you have open). Existing surveys are kept.
 
 ## Files
 
@@ -159,6 +159,7 @@ Without sync, finish a survey on one device before carrying on with it on the ot
 | `drive-worker/worker.js` | The Google Drive helper (a Cloudflare Worker, set up separately; see **Google Drive backup**) |
 | `drive-done.html` | The page Google sign-in returns to when connecting Drive through the helper |
 | `brand/`, `fonts/` | Logo and fonts, for the app and the PDF report |
+| `brands/`, `tools/build-brand.mjs` | Other brands of the app, such as LikeNew, and the script that builds them (see **Brands**) |
 | `vendor/` | PDF reader (pdf.js, in `vendor/pdfjs/`, which has its own README), PDF writer (jsPDF) and PDF page extractor (pdf-lib, for sharp zoom), bundled so nothing loads from the internet |
 
 ## Working on the code
@@ -168,7 +169,7 @@ There's no build step: the browser loads the files in `js/` as they are, as stan
 | File | What's in it |
 |---|---|
 | `js/main.js` | Entry point: starts each part of the app, then opens the Surveys screen |
-| `js/config.js` | Settings to edit per deployment: version, Google Drive helper, report branding |
+| `js/config.js`, `js/brand.js` | The version; the brand: name, report branding, where data is saved, Google Drive helper |
 | `js/util.js`, `js/dims.js` | Small shared helpers; room dimensions |
 | `js/db.js`, `js/state.js` | Storage on the device (IndexedDB); the open survey and saving it |
 | `js/list.js`, `js/survey.js` | Surveys screen; opening a survey and its long-press menu |
@@ -183,15 +184,29 @@ There's no build step: the browser loads the files in `js/` as they are, as stan
 - **New files** must also be added to the `ASSETS` list in `sw.js`, or the app won't open offline.
 - **Checking for mistakes.** `jsconfig.json` turns on type checking in VS Code, which underlines misspelled names, missing imports and wrong arguments. Nothing is compiled. `js/globals.d.ts` describes the libraries in `vendor/` for the checker; the browser never loads it.
 
+### Brands
+
+The same app also runs as **LikeNew** (chrisplange/likenew, published at chrisplange.github.io/likenew/). LikeNew isn't edited by hand: it's built from this repo, so it gets every fix and feature.
+
+- **What differs** is in `brands/likenew/`: `brand.js` replaces `js/brand.js` (name, storage names, no Google Drive), `brand.json` holds what's read before any code runs (the offline cache name, the theme key, the Home Screen name), and `README.md` is the guide that goes with it.
+- **Building:** `npm run build:likenew -- ../likenew` writes the complete LikeNew site into a checkout of the likenew repo, replacing its files (it refuses to clear a folder that isn't a LikeNew site). Commit there and open a pull request; GitHub Pages publishes `main`. Build after changing `VERSION`, so phones pick up the update.
+- **The build checks itself.** Each name it changes must appear exactly once in `index.html` and `sw.js`, the result must not mention Observer anywhere, and the version numbers must agree. If you reword the parts of `index.html` it changes (title, wordmark, theme key), update the build script too; it says what it couldn't find.
+- **Never change a brand's storage names** (`db`, `lsPrefix`, the theme key) once people use it: their surveys stay under the old names and the app would open empty. LikeNew uses `likenew` and `likenew.`, Observer `sitewalk` and none. Keep the database at version 1 too; then an older copy of the app can always still open it.
+- **Both apps share a web address** (chrisplange.github.io), so they share the browser's storage. Each keeps its own database, settings and offline cache, and each clears only its own old caches. Versions before Observer 2.15.0 and LikeNew 2.15.0 cleared every cache on the address when they updated, which left the other app needing a signal to open again.
+- **Going back:** to undo a release, build a new, higher version from the older code. Don't put back LikeNew 1.4.1's own files: its service worker clears every cache on the address, Observer's included.
+- **Google Drive** is Observer-only for now: its sign-in page (`drive-done.html`) doesn't use a brand's storage prefix, so the build refuses a brand with Drive turned on.
+
 ### Tests
 
-The tests drive the app in real browsers through Playwright, each one twice: in Chromium (Chrome's engine) and WebKit (Safari's engine, as on iPhone and iPad) and check the things that matter most on site:
+The tests drive the app in real browsers through Playwright, in Chromium (Chrome's engine) and WebKit (Safari's engine, as on iPhone and iPad), for both brands: Observer from this folder, and LikeNew built fresh into `.build/likenew-site` at the start of each run. They check the things that matter most on site:
 
 | File | What it checks |
 |---|---|
 | `tests/app.spec.js` | The app opens; every file is listed in `sw.js` and saved for offline use; it opens again once the site can't be reached (the test stops its own copy of the server) |
 | `tests/survey.spec.js` | Plan and no-plan surveys; dropping pins where you tap; photos; multi-page PDF plans with pins on each sheet; scanned PDF plans (JPEG 2000 and fax images), also with no signal; zooming past 8× on PDF sheets; everything still there after closing the app |
 | `tests/report.spec.js` | The PDF report contains the survey, its pins, notes, room dimensions and the Issues list |
+| `tests/storage.spec.js` | Each brand saves and finds surveys and settings under its own storage names; Observer and LikeNew side by side on one web address keep apart and leave each other's offline copy alone |
+| `tests/upgrade-likenew.spec.js` | LikeNew 1.4.1 (in `tests/fixtures/`) updating itself to the current build, with a pin open: every survey, pin, photo, PDF plan and setting comes through, and it opens offline |
 | `tests/files.spec.js` | Exporting a `.sitewalk` file and importing it back with photos intact; importing a survey that's already there; refusing a file that isn't a survey |
 
 Any uncaught error in the app also fails a test.
@@ -204,8 +219,8 @@ npx playwright install chromium webkit
 npm test
 ```
 
-To run in one browser only, use `npm test -- --project=chromium` (or `webkit`). WebKit here is Safari's engine on Linux or macOS, not an iPhone, so a quick check on a real phone is still worthwhile for anything touch- or camera-related.
+To run in one browser only, use `npm test -- --project=chromium` (or `webkit`, `likenew-chromium`, `likenew-webkit`). WebKit here is Safari's engine on Linux or macOS, not an iPhone, so a quick check on a real phone is still worthwhile for anything touch- or camera-related.
 
 `npm run check` runs the type check over every file and prints nothing when all is well. Both run on GitHub for every push (`.github/workflows/test.yml`). When a test fails there, the run keeps a report under **Artifacts** with a step-by-step trace of what the browser saw.
 
-`package.json` and `tests/` are for development only. The app doesn't use them, and they can be left out when copying the app to a host.
+`package.json`, `tests/`, `tools/` and `brands/` are for development only. The app doesn't use them, and they can be left out when copying the app to a host.
