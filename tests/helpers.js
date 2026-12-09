@@ -23,9 +23,11 @@ export const test = base.extend({
     await use(page);
     /* Once a test has stopped its own server, WebKit (in Playwright) reports each request that can't connect as an
        uncaught error, even when the app catches it. Those are left out; any other error still fails the test. */
-    if (testInfo.annotations.some(a => a.type === 'site stopped') && testInfo.project.name === 'webkit') {
-      const netNoise = /^TypeError: Load failed$|due to access control checks\.?$/;
-      for (let i = errors.length - 1; i >= 0; i--) if (netNoise.test(errors[i])) consoleLog.push('[ignored page error] ' + errors.splice(i, 1)[0]);
+    const stoppedAt = testInfo.annotations.find(a => a.type === 'site stopped')?.description;
+    if (stoppedAt && testInfo.project.name === 'webkit') {
+      const host = new URL(stoppedAt).host;   // the errors name the address that refused, e.g. "…localhost:43463/api/me…"
+      const isNoise = m => m === 'TypeError: Load failed' || m.includes(host + '/');
+      for (let i = errors.length - 1; i >= 0; i--) if (isNoise(errors[i])) consoleLog.push('[ignored page error] ' + errors.splice(i, 1)[0]);
     }
     if (testInfo.status !== testInfo.expectedStatus || errors.length) {
       const toast = await page.locator('#toast').textContent({ timeout: 1000 }).catch(() => null);
@@ -45,8 +47,9 @@ export const test = base.extend({
       if (stopped) return res();
       stopped = true; server.close(() => res()); for (const s of sockets) s.destroy();
     });
-    const stop = () => { testInfo.annotations.push({ type: 'site stopped', description: 'the test stopped its own server' }); return close(); };
-    await use({ url: `http://localhost:${server.address().port}/`, stop });
+    const url = `http://localhost:${server.address().port}/`;
+    const stop = () => { testInfo.annotations.push({ type: 'site stopped', description: url }); return close(); };
+    await use({ url, stop });
     await close();
   },
 });
