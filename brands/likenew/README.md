@@ -36,7 +36,7 @@ Wait until the label at the top right says **Ready**. From then on it works with
 1. **+ New survey** → name the site → choose **I have a plan** or **No plan**.
    - **With a plan:** **Load plan** (a PDF or an image). For a multi-page PDF, tap every sheet your walk covers, then **Add**. Then tap **+ Drop pin** (the big button at the bottom of the screen) and tap where you're standing on the plan.
    - **Several sheets:** tabs above the plan switch between sheets, and each pin goes on the sheet you're looking at. **+ Sheet** adds another sheet any time. Rename or remove sheets under Survey settings → Plan sheets. Pin numbers run continuously across all sheets, and tapping a pin in the list jumps to its sheet.
-   - **Zooming in:** pinch or use **+**. Sheets loaded from a PDF stay sharp all the way to 32×: once you zoom past the stored picture, the part of the plan on screen is redrawn from the PDF (it sharpens a moment after you stop moving). Sheets from an image, or loaded before v2.2.0, zoom to 8×. To make an older PDF sheet sharp, use **Survey settings → Replace this sheet** with the same PDF; its pins stay where they are.
+   - **Zooming in:** pinch or use **+**. Sheets loaded from a PDF stay sharp all the way to 32×: once you zoom past the stored picture, the part of the plan on screen is redrawn from the PDF (it sharpens a moment after you stop moving). Sheets from an image zoom to 8×.
    - **No plan:** there's no plan window. Tap **+ New pin** (bottom of the screen) at each spot and type the location name.
 2. **Take photo** / **Add from library**, then fill in the location and notes. Everything saves as you type. Each new pin starts with a blank location; locations you've already used appear as quick-pick buttons.
    After **Take photo**, the new photo opens with a name box under it. Type a name (or leave it blank) and tap **Close**. To name or rename a photo later, tap it and use the same box (for example "Rack front"). The name shows on the thumbnail and under the photo in the report.
@@ -84,4 +84,4 @@ Without sync, finish a survey on one device before carrying on with it on the ot
 
 ## Where the code comes from
 
-LikeNew is built from the same code as Lumber & Light's other survey app, with its own name, and it keeps its surveys and settings apart from it. The files here are the build: they're replaced in full each time, so make changes in the shared code and build again (its README, under **Brands**, has the steps). Surveys saved by LikeNew 1.4.1 and earlier open unchanged in this version.
+LikeNew is built from the same code as Lumber & Light's other survey app, with its own name, and it keeps its surveys and settings apart from it. The files here are the build: they're replaced in full each time, so make changes in the shared code and build again (its README, under **Brands**, has the steps). Surveys saved by LikeNew 1.4.1 open unchanged in this version.

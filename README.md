@@ -190,9 +190,9 @@ The same app also runs as **LikeNew** (chrisplange/likenew, published at chrispl
 
 - **What differs** is in `brands/likenew/`: `brand.js` replaces `js/brand.js` (name, storage names, no Google Drive), `brand.json` holds what's read before any code runs (the offline cache name, the theme key, the Home Screen name), and `README.md` is the guide that goes with it.
 - **Building:** `npm run build:likenew -- ../likenew` writes the complete LikeNew site into a checkout of the likenew repo, replacing its files (it refuses to clear a folder that isn't a LikeNew site). Commit there and open a pull request; GitHub Pages publishes `main`. Build after changing `VERSION`, so phones pick up the update.
-- **The build checks itself.** Each name it changes must appear exactly once in `index.html` and `sw.js`, the result must not mention Observer anywhere, and the version numbers must agree. If you reword the parts of `index.html` it changes (title, wordmark, theme key), update the build script too; it says what it couldn't find.
+- **The build checks itself.** It builds in a temporary folder and only replaces the likenew files once everything checks out: each name it changes must appear exactly once in `index.html` and `sw.js`, no file name or text file may mention Observer (pictures and fonts aren't read), and the version numbers must agree. It keeps `.git`, `.github` and `CNAME`, and refuses to publish changed files under the version the likenew folder already has. If you reword the parts of `index.html` it changes (title, wordmark, theme key), update the build script too; it says what it couldn't find.
 - **Never change a brand's storage names** (`db`, `lsPrefix`, the theme key) once people use it: their surveys stay under the old names and the app would open empty. LikeNew uses `likenew` and `likenew.`, Observer `sitewalk` and none. Keep the database at version 1 too; then an older copy of the app can always still open it.
-- **Both apps share a web address** (chrisplange.github.io), so they share the browser's storage. Each keeps its own database, settings and offline cache, and each clears only its own old caches. Versions before Observer 2.15.0 and LikeNew 2.15.0 cleared every cache on the address when they updated, which left the other app needing a signal to open again.
+- **Both apps share a web address** (chrisplange.github.io), so they share the browser's storage. Each keeps its own database, settings and offline cache, reads files only from its own cache, and clears only its own old caches. Versions before Observer 2.15.0 and LikeNew 2.15.0 cleared every cache on the address when they updated, which left the other app needing a signal to open again.
 - **Going back:** to undo a release, build a new, higher version from the older code. Don't put back LikeNew 1.4.1's own files: its service worker clears every cache on the address, Observer's included.
 - **Google Drive** is Observer-only for now: its sign-in page (`drive-done.html`) doesn't use a brand's storage prefix, so the build refuses a brand with Drive turned on.
 
@@ -202,10 +202,10 @@ The tests drive the app in real browsers through Playwright, in Chromium (Chrome
 
 | File | What it checks |
 |---|---|
-| `tests/app.spec.js` | The app opens; every file is listed in `sw.js` and saved for offline use; it opens again once the site can't be reached (the test stops its own copy of the server) |
+| `tests/app.spec.js` | The app opens; every file is listed in `sw.js` and saved for offline use; it opens again once the site can't be reached (the test stops its own copy of the server); it carries its brand's name, one version number, and the Drive menu only where the brand has Drive |
 | `tests/survey.spec.js` | Plan and no-plan surveys; dropping pins where you tap; photos; multi-page PDF plans with pins on each sheet; scanned PDF plans (JPEG 2000 and fax images), also with no signal; zooming past 8× on PDF sheets; everything still there after closing the app |
 | `tests/report.spec.js` | The PDF report contains the survey, its pins, notes, room dimensions and the Issues list |
-| `tests/storage.spec.js` | Each brand saves and finds surveys and settings under its own storage names; Observer and LikeNew side by side on one web address keep apart and leave each other's offline copy alone |
+| `tests/storage.spec.js` | Each brand saves and finds surveys and settings under its own storage names; Observer and LikeNew side by side on one web address keep apart and leave each other's offline copy alone; files are never served from another or an older cache |
 | `tests/upgrade-likenew.spec.js` | LikeNew 1.4.1 (in `tests/fixtures/`) updating itself to the current build, with a pin open: every survey, pin, photo, PDF plan and setting comes through, and it opens offline |
 | `tests/files.spec.js` | Exporting a `.sitewalk` file and importing it back with photos intact; importing a survey that's already there; refusing a file that isn't a survey |
 

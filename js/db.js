@@ -7,7 +7,7 @@ let dbp = null;
 function openDB() {
   if (dbp) return dbp;
   dbp = new Promise((res, rej) => {
-    const r = indexedDB.open(BRAND.db, 1)   // version 1 for good: an older copy of the app can always open it;
+    const r = indexedDB.open(BRAND.db, 1);   // version 1 for good: an older copy of the app can always open it
     r.onupgradeneeded = () => {
       const d = r.result;
       if (!d.objectStoreNames.contains('surveys')) d.createObjectStore('surveys', { keyPath: 'id' });

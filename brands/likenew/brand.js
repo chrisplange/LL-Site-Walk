@@ -1,6 +1,6 @@
 /* Brand: the app's name, report branding, the names its data is saved under, and the Google Drive helper.
-   This is the only code file that differs between brands: tools/build-brand.mjs swaps in brands/<brand>/brand.js
-   (see README → Brands). */
+   The one module that differs between brands: tools/build-brand.mjs swaps in brands/<brand>/brand.js, and sets the
+   brand's name, theme key and cache name in index.html, manifest.webmanifest and sw.js (see the shared code's README → Brands). */
 
 const BRAND = {
   name: 'LikeNew',

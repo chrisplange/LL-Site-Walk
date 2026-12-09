@@ -56,9 +56,17 @@ test('Observer and LikeNew on one web address keep apart, and neither clears the
   ownServer.mounts['/likenew/'] = [LIKENEW_SITE];
   const obs = ownServer.origin + '/Observer/', ln = ownServer.origin + '/likenew/';
 
-  // Offline copies of older versions of each, and of some other app on the same address
+  // Offline copies of older versions of each (Observer's caches were once called sitewalk-), and of some other
+  // app on the same address. They hold stale files under the same names as today's; those must never be served.
   await page.goto(obs + 'manifest.webmanifest');
-  await page.evaluate(async () => { for (const n of ['observer-0.0.1', 'likenew-0.0.1', 'otherapp-1']) await (await caches.open(n)).put('/x', new Response('x')); });
+  await page.evaluate(async ([obs, ln]) => {
+    const stale = (name) => new Response(JSON.stringify({ name }), { headers: { 'content-type': 'application/manifest+json' } });
+    for (const n of ['observer-0.0.1', 'sitewalk-2.4.0', 'likenew-0.0.1', 'otherapp-1']) {
+      const c = await caches.open(n);
+      await c.put(obs + 'manifest.webmanifest', stale('stale ' + n));
+      await c.put(ln + 'manifest.webmanifest', stale('stale ' + n));
+    }
+  }, [obs, ln]);
 
   await openApp(page, obs);
   await expect(page.locator('#netChip')).toHaveText('Ready', { timeout: 15_000 });
@@ -69,13 +77,16 @@ test('Observer and LikeNew on one web address keep apart, and neither clears the
   await newSurvey(page, 'LikeNew survey');
 
   const names = await page.evaluate(async () => (await caches.keys()).sort());
-  expect(names.filter(n => !/^(observer|likenew)-\d/.test(n) || /-0\.0\.1$/.test(n))).toEqual(['otherapp-1']);   // each cleared only its own old copy
+  expect(names.filter(n => !/^(observer|likenew)-\d/.test(n) || /-0\.0\.1$/.test(n))).toEqual(['otherapp-1']);   // each cleared only its own old copies
   expect(names.filter(n => n.startsWith('observer-'))).toHaveLength(1);
   expect(names.filter(n => n.startsWith('likenew-'))).toHaveLength(1);
 
+  const manifestName = () => page.evaluate(async () => (await (await fetch('manifest.webmanifest')).json()).name);
   await openApp(page, obs);
   await expect(page.locator('#surveyList .scard .sname')).toHaveText(['Observer survey']);
+  expect(await manifestName()).toBe('Observer');   // from its own cache, not a stale one
   await openApp(page, ln);
   await expect(page.locator('#surveyList .scard .sname')).toHaveText(['LikeNew survey']);
+  expect(await manifestName()).toBe('LikeNew');
   expect((await page.evaluate(() => indexedDB.databases())).map(d => d.name).sort()).toEqual(['likenew', 'sitewalk']);
 });
