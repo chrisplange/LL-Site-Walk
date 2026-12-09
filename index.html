@@ -317,6 +317,7 @@ details.settings .in{padding:4px 16px 16px;display:flex;flex-direction:column;ga
 .actionbar .btn{width:100%;min-height:50px;font-size:17px;letter-spacing:-.015em}
 /* Tablet / large screen in landscape, with a plan loaded: plan + button on the left, stops on the right */
 .shead{display:flex;flex-direction:column;gap:16px}
+#reportBtn{min-height:38px;padding:0 14px;font-size:14px}
 .leftcol,.rightcol{display:flex;flex-direction:column;gap:16px;min-width:0}
 .rightcol{gap:0}
 @media (min-width:900px) and (orientation:landscape){
@@ -606,7 +607,6 @@ body.editing{overflow:hidden}
       <div class="meta"><span><b id="cStops">0</b> <span id="cStopsLbl">pins</span></span><span><b id="cPhotos">0</b> photos</span><span id="cIssuesWrap" hidden><b id="cIssues" style="color:var(--issue)">0</b><span id="cIssuesLbl"> issues</span></span><span id="svSurveyor"></span></div>
     </div>
     <div class="row">
-      <span class="spacer"></span>
       <button class="btn dark" id="reportBtn" disabled>Build report</button>
     </div></div>
     <div class="leftcol">
