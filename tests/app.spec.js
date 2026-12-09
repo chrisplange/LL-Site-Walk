@@ -25,13 +25,11 @@ test('saves every file of the app for offline use', async ({ page }) => {
   expect(missing).toEqual([]);
 });
 
-test('opens with no signal after the first visit', async ({ page, context, browserName }) => {
-  test.skip(browserName === 'webkit', 'Playwright’s WebKit fails to reload a page while offline is simulated (an internal error, not the app). ' +
-    'The test above checks that every file is cached in WebKit too.');
-  await openApp(page);
+test('opens with no signal after the first visit', async ({ page, ownServer }) => {
+  await openApp(page, ownServer.url);
   await expect(page.locator('#netChip')).toHaveText('Ready', { timeout: 15_000 }); // every file is cached
 
-  await context.setOffline(true);
+  await ownServer.stop();   // the site can't be reached any more
   await page.reload();
   await expect(page.locator('#surveyList')).toContainText('No surveys yet');
   await expect(page.locator('#newBtn')).toBeEnabled();

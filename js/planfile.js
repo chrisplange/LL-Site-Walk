@@ -4,6 +4,7 @@ import { dropURL, idb, putBlob } from './db.js';
 import { S, touch, whileBusy } from './state.js';
 import { curSheet, renderSurvey, syncSheet } from './sheets.js';
 import { DETAIL } from './zoom.js';
+import { closePdf, openPdf } from './pdfjs.js';
 
 /* ---------------- plans (PDF or image) ---------------- */
 
@@ -150,13 +151,12 @@ async function pickSheets(pdf, labels, file) {
     try { const c = await renderPdfPage(pdf, i, 260); grid.children[i - 1]?.prepend(c); } catch (_) {}
   }
 }
-/* The PDF behind the sheet picker. pdf.js keeps the whole file in its worker until destroy(). */
+/* The PDF behind the sheet picker. pdf.js keeps the whole file in its worker until closePdf(). */
 let pickPdf = null;
-function dropPickPdf() { if (pickPdf) pickPdf.destroy().catch(() => {}); pickPdf = null; }
+function dropPickPdf() { if (pickPdf) closePdf(pickPdf).catch(() => {}); pickPdf = null; }
 
 /* Start-up wiring (event handlers and the like): main.js calls this once every module has loaded. */
 function start() {
-  if (window.pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.min.js';
   $('mapFile').onchange = e => whileBusy(async () => {
     const f = e.target.files[0]; e.target.value = ''; if (!f || !S.cur) return;
     dropPickPdf();
@@ -165,12 +165,11 @@ function start() {
     const base = f.name.replace(/\.[^.]+$/, '').trim().slice(0, 40) || 'Sheet';
     try {
       if (isPdf) {
-        if (!window.pdfjsLib) throw new Error('the PDF reader did not load');
         toast('Opening PDF…');
-        const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(await f.arrayBuffer()) }).promise;
+        const pdf = await openPdf(new Uint8Array(await f.arrayBuffer()));
         let labels = null; try { labels = await pdf.getPageLabels(); } catch (_) {}
         if (pdf.numPages > 1) { pickPdf = pdf; await pickSheets(pdf, labels, f); }
-        else try { await addPdfPages(pdf, [1], labels, base, f); } finally { pdf.destroy().catch(() => {}); }
+        else try { await addPdfPages(pdf, [1], labels, base, f); } finally { closePdf(pdf).catch(() => {}); }
       } else {
         busy('Preparing the plan…');
         const r = await shrink(f, 4096, 0.88);

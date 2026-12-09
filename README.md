@@ -27,6 +27,8 @@ Any web server that serves static files over HTTPS works. Copy the folder conten
 **iPhone:** Open the address in **Safari**, tap **Share**, then **Add to Home Screen**. Always open the app from that icon.
 **Android:** Open the address in **Chrome** and tap **Install app**, or use the ⋮ menu → **Add to Home screen**.
 
+**Which phones:** iPhones need **iOS 16.4 or later** (iPhone 8, iPhone X, iPhone SE 2nd generation and newer, once updated). Check under Settings → General → About → iOS Version. On older iOS the app still opens, but PDF plans won't load: the PDF reader (pdf.js) needs iOS 16.4. Image plans and surveys without a plan still work. On Android, keep Chrome up to date.
+
 Wait until the label at the top right says **Ready**. From then on it works with no signal.
 
 ## 3. On site
@@ -157,7 +159,7 @@ Without sync, finish a survey on one device before carrying on with it on the ot
 | `drive-worker/worker.js` | The Google Drive helper (a Cloudflare Worker, set up separately; see **Google Drive backup**) |
 | `drive-done.html` | The page Google sign-in returns to when connecting Drive through the helper |
 | `brand/`, `fonts/` | Logo and fonts, for the app and the PDF report |
-| `vendor/` | PDF reader (pdf.js), PDF writer (jsPDF) and PDF page extractor (pdf-lib, for sharp zoom), bundled so nothing loads from the internet |
+| `vendor/` | PDF reader (pdf.js, in `vendor/pdfjs/`, which has its own README), PDF writer (jsPDF) and PDF page extractor (pdf-lib, for sharp zoom), bundled so nothing loads from the internet |
 
 ## Working on the code
 
@@ -172,7 +174,7 @@ There's no build step: the browser loads the files in `js/` as they are, as stan
 | `js/list.js`, `js/survey.js` | Surveys screen; opening a survey and its long-press menu |
 | `js/sheets.js`, `js/zoom.js`, `js/plan.js` | Survey screen and plan sheets; zooming (sharp zoom for PDF sheets); placing and moving pins |
 | `js/stops.js`, `js/photos.js` | The pin editor; photos, photo names and arrows |
-| `js/settings.js`, `js/planfile.js` | Survey settings; loading a plan from a PDF or image |
+| `js/settings.js`, `js/planfile.js`, `js/pdfjs.js` | Survey settings; loading a plan from a PDF or image; opening PDFs with pdf.js (loaded the first time it's needed) |
 | `js/report.js`, `js/files.js` | PDF report; sharing it, and exporting and importing `.sitewalk` files |
 | `js/drive.js`, `js/team.js` | Google Drive backup; team backup with invite codes |
 | `js/sync.js`, `js/shell.js` | Sync server; connection status, install prompt, service worker updates |
@@ -187,8 +189,8 @@ The tests drive the app in real browsers through Playwright, each one twice: in 
 
 | File | What it checks |
 |---|---|
-| `tests/app.spec.js` | The app opens; every file is listed in `sw.js` and saved for offline use; it opens again with no signal (Chromium only: Playwright's WebKit can't simulate that) |
-| `tests/survey.spec.js` | Plan and no-plan surveys; dropping pins where you tap; photos; multi-page PDF plans with pins on each sheet; zooming past 8× on PDF sheets; everything still there after closing the app |
+| `tests/app.spec.js` | The app opens; every file is listed in `sw.js` and saved for offline use; it opens again once the site can't be reached (the test stops its own copy of the server) |
+| `tests/survey.spec.js` | Plan and no-plan surveys; dropping pins where you tap; photos; multi-page PDF plans with pins on each sheet; scanned PDF plans (JPEG 2000 and fax images), also with no signal; zooming past 8× on PDF sheets; everything still there after closing the app |
 | `tests/report.spec.js` | The PDF report contains the survey, its pins, notes, room dimensions and the Issues list |
 | `tests/files.spec.js` | Exporting a `.sitewalk` file and importing it back with photos intact; importing a survey that's already there; refusing a file that isn't a survey |
 
