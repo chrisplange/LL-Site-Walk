@@ -1,4 +1,4 @@
-/* Observer: Room dimensions (width, depth, ceiling) as typed on a pin, and how they are shown. */
+/* Room dimensions (width, depth, ceiling) as typed on a pin, and how they are shown. */
 
 /* Room dimensions: stored as typed on the stop (p.dims = {w, d, h}); a bare number is read as feet. */
 const DIM_KEYS = [['w', 'Width', 'W'], ['d', 'Depth', 'D'], ['h', 'Ceiling', 'Clg']];

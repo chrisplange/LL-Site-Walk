@@ -1,4 +1,4 @@
-/* Observer: Pins (called stops in the code): creating them, the pin editor, saving edits, GPS, room dimensions. */
+/* Pins (called stops in the code): creating them, the pin editor, saving edits, GPS, room dimensions. */
 import { $, appear, esc, fmtDate, storageMsg, toast, twoTap, uid, vanish } from './util.js';
 import { DIM_KEYS, dimsText, hasDims } from './dims.js';
 import { dropURL, hydrate, idb } from './db.js';

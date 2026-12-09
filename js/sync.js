@@ -1,4 +1,4 @@
-/* Observer: Sync with the Cloudflare sync server, when the app is hosted with one. */
+/* Sync with the Cloudflare sync server, when the app is hosted with one. */
 import { $, fmtDate, ls, toast } from './util.js';
 import { dropURL, idb } from './db.js';
 import { idleCheck, S } from './state.js';
@@ -199,9 +199,9 @@ async function keepSurvey(id, btn) {
 }
 function renderSyncLine() {
   const line = $('syncLine'); if (!line) return;
-  if (!SYNC.available) { line.hidden = true; $('listSub').textContent = 'Saved on this device. Works without a signal.'; return; }
+  if (!SYNC.available) { line.hidden = true; $('listSub').hidden = true; return; }   // no sync: nothing to say under the title
   line.hidden = false;
-  $('listSub').textContent = 'Saved on this device and synced to your account.';
+  $('listSub').textContent = 'Saved on this device and synced to your account.'; $('listSub').hidden = false;
   const waiting = (S.surveys || []).filter(isDirty).length + pendingDeletes().length;
   const who = SYNC.me ? ` · ${SYNC.me}` : '';
   let t;

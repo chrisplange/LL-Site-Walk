@@ -4,7 +4,11 @@ import { test, expect, openApp, newSurvey, loadPlan, dropPin, fillPin, closePin,
 test('builds a PDF report with the survey, its pins, photos and issues', async ({ page }) => {
   await openApp(page);
   await newSurvey(page, 'Savanna exhibit', { surveyor: 'Dana Field' });
-  await expect(page.locator('#reportBtn')).toBeDisabled();   // nothing to report yet
+  // Nothing to report yet: the share button looks unavailable and says why when tapped
+  const share = page.getByRole('button', { name: 'Share report' });
+  await expect(share).toHaveAttribute('aria-disabled', 'true');
+  await share.click({ force: true });   // Playwright won't click an aria-disabled button; a finger still can
+  await expect(page.locator('#toast')).toContainText('Add a pin first');
   await loadPlan(page);
 
   await dropPin(page, 0.3, 0.3);
@@ -12,6 +16,7 @@ test('builds a PDF report with the survey, its pins, photos and issues', async (
   await page.locator('#sDims > summary').click();
   await page.fill('#sDimW', '24 6');
   await closePin(page);
+  await expect(share).toHaveAttribute('aria-disabled', 'false');
   await dropPin(page, 0.7, 0.7);
   await fillPin(page, { location: 'Keeper gate', notes: 'Hinge is broken', issue: true });
   await closePin(page);
@@ -29,4 +34,16 @@ test('builds a PDF report with the survey, its pins, photos and issues', async (
     expect(all).toContain(text);
   }
   expect(pages.at(-1)).toMatch(new RegExp(`Page ${pages.length} of ${pages.length}`));
+});
+
+test('the share button says Share on a wide screen, and is icon-only on a phone', async ({ page }) => {
+  await openApp(page);
+  await newSurvey(page, 'Savanna exhibit');
+  await loadPlan(page);
+  const share = page.getByRole('button', { name: 'Share report' }), word = page.locator('#reportBtn .lbl');
+  await expect(word).toBeHidden();
+  expect((await share.boundingBox()).width).toBe(44);
+  await page.setViewportSize({ width: 1180, height: 820 });   // iPad in landscape: plan and pin list side by side
+  await expect(word).toHaveText('Share');
+  await expect(word).toBeVisible();
 });

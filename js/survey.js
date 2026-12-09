@@ -1,4 +1,4 @@
-/* Observer: Opening a survey, and the long-press menu on the start screen. */
+/* Opening a survey, and the long-press menu on the start screen. */
 import { $, appear, calm, esc, toast, twoTap, vanish } from './util.js';
 import { clearURLs, idb } from './db.js';
 import { S, show } from './state.js';

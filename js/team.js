@@ -1,4 +1,5 @@
-/* Observer: Team backup: colleagues back up into the owner's Drive with invite codes. */
+/* Team backup: colleagues back up into the owner's Drive with invite codes. */
+import { BRAND } from './config.js';
 import { $, esc, fmtDate, ls, toast } from './util.js';
 import { drv, wfetch } from './drive.js';
 
@@ -57,7 +58,7 @@ async function renderTeam() {
     try {
       const o = await teamCall('invite', { name });
       const shown = o.code.slice(0, 5) + '-' + o.code.slice(5);
-      const msg = `You're invited to back up your Observer surveys to the team folder. In Observer: ⚙ → Google Drive → Join a team with an invite code, then enter ${shown}\n\n${location.origin + location.pathname}`;
+      const msg = `You're invited to back up your ${BRAND.name} surveys to the team folder. In ${BRAND.name}: ⚙ → Google Drive → Join a team with an invite code, then enter ${shown}\n\n${location.origin + location.pathname}`;
       const box = $('teamCode'); box.hidden = false;
       box.innerHTML = `<p>Invite for <b>${esc(o.name)}</b>. It works once, for ${o.days} days:</p><div class="teamcode">${esc(shown)}</div>
         <div class="row">${navigator.share ? '<button class="btn primary" type="button" id="teamShare">Share invite</button>' : ''}<button class="btn" type="button" id="teamCopy">Copy</button></div>`;
@@ -67,7 +68,7 @@ async function renderTeam() {
     } catch (e) { err.textContent = teamMsg(e); err.hidden = false; }
   };
 }
-const TEAM_FOLDER_NAME = 'Observer Team Backups';
+const TEAM_FOLDER_NAME = BRAND.name + ' Team Backups';   // named by the Drive helper (drive-worker/worker.js)
 async function teamJoin(code) {
   const c = code.toUpperCase().replace(/O/g, '0').replace(/[IL]/g, '1').replace(/[^0-9A-Z]/g, '');
   if (c.length !== 10) throw new Error('The invite code has 10 letters and numbers, like 7K3QM-9XD2A.');

@@ -8,7 +8,7 @@ interface Window {
   PDFLib: any;                 // vendor/pdf-lib.min.js, loaded by js/planfile.js when needed
   google: any;
   /* The theme switch defined by the inline script in index.html */
-  observerTheme?: { get(): 'auto' | 'linen' | 'dark'; set(v: string): void };
+  appTheme?: { get(): 'auto' | 'linen' | 'dark'; set(v: string): void };
 }
 
 /* iOS Safari: true when opened from the Home Screen */

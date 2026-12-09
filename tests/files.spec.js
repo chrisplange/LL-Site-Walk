@@ -1,5 +1,5 @@
 // Survey files (.sitewalk): how a survey moves to another device, and the only backup without sync.
-import { test, expect, openApp, newSurvey, loadPlan, dropPin, fillPin, closePin, pinList, exportSurvey, openSettings, PHOTO_A, PHOTO_B } from './helpers.js';
+import { test, expect, brandOf, openApp, newSurvey, loadPlan, dropPin, fillPin, closePin, pinList, exportSurvey, openSettings, PHOTO_A, PHOTO_B } from './helpers.js';
 
 async function makeSurvey(page) {
   await openApp(page);
@@ -50,6 +50,6 @@ test('importing a survey that is already here asks first, and can keep both', as
 test('a file that is not a survey is refused', async ({ page }) => {
   await openApp(page);
   await page.setInputFiles('#importFile', { name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('hello') });
-  await expect(page.locator('#toast')).toContainText('not an Observer survey file');
+  await expect(page.locator('#toast')).toContainText(new RegExp(`not an? ${brandOf().name} survey file`));
   await expect(page.locator('#surveyList')).toContainText('No surveys yet');
 });

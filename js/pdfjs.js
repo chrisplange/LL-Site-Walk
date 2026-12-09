@@ -1,4 +1,4 @@
-/* Observer: The PDF reader (pdf.js, in vendor/pdfjs/), loaded the first time a PDF is opened.
+/* The PDF reader (pdf.js, in vendor/pdfjs/), loaded the first time a PDF is opened.
    Loading it on demand keeps a problem with it from stopping the rest of the app: only PDF plans are affected. */
 
 const BASE = new URL('../vendor/pdfjs/', import.meta.url).href;   // the worker fetches the decoders, so the addresses are absolute

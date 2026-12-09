@@ -1,4 +1,4 @@
-/* Observer — offline site survey app (Lumber & Light).
+/* Offline site survey app (Lumber & Light).
    Everything is saved on the device first (IndexedDB), so it works with no signal. When the app is hosted with
    its sync server on Cloudflare, surveys also sync to the signed-in person's account.
 

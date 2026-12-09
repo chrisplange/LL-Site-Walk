@@ -17,7 +17,7 @@
 <link rel="preload" href="fonts/inter-var.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/TimelessSerif-Medium.woff2" as="font" type="font/woff2" crossorigin>
 <script>
-/* Theme: same scheme as Hoplite. observer.theme = auto | linen | dark → <html data-theme="linen|dark">. Linen is the default. */
+/* Theme: same scheme as Hoplite. KEY = auto | linen | dark → <html data-theme="linen|dark">. Linen is the default. */
 (function () {
   var KEY = 'observer.theme', t = 'linen', mq = window.matchMedia ? matchMedia('(prefers-color-scheme: dark)') : null;
   try { t = localStorage.getItem(KEY) || 'linen'; } catch (e) {}
@@ -28,7 +28,7 @@
   }
   apply();
   if (mq) (mq.addEventListener ? mq.addEventListener('change', function () { if (t === 'auto') apply(); }) : mq.addListener(function () { if (t === 'auto') apply(); }));
-  window.observerTheme = { get: function () { return t; }, set: function (v) { t = v; try { localStorage.setItem(KEY, v); } catch (e) {}
+  window.appTheme = { get: function () { return t; }, set: function (v) { t = v; try { localStorage.setItem(KEY, v); } catch (e) {}
     var still = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (document.startViewTransition && !still) document.startViewTransition(apply); else apply(); } };
 })();
@@ -39,9 +39,9 @@
   });
 </script>
 <style>
-/* Observer — Swiss-structured UI on Hoplite's Linen / Dark tokens.
+/* Swiss-structured UI on Hoplite's Linen / Dark tokens.
    Layout: one-column field tool. Survey list → survey (plan with numbered pins, stop log, full-screen stop editor).
-   Theme: <html data-theme="linen|dark">, chosen in Appearance (localStorage observer.theme = auto | linen | dark). */
+   Theme: <html data-theme="linen|dark">, chosen in Appearance (localStorage KEY in the script above = auto | linen | dark). */
 @font-face{font-family:"Inter";src:url(fonts/inter-var.woff2) format("woff2");font-weight:100 900;font-style:normal;font-display:swap}
 /* Wordmark only. Timeless Serif, Timeless Free Font License: see fonts/TimelessSerif-LICENSE.pdf */
 @font-face{font-family:"Timeless Serif";src:url(fonts/TimelessSerif-Medium.woff2) format("woff2");font-weight:500;font-style:normal;font-display:block}
@@ -316,7 +316,22 @@ details.settings .in{padding:4px 16px 16px;display:flex;flex-direction:column;ga
 .actionbar .in{max-width:900px;margin:0 auto}
 .actionbar .btn{width:100%;min-height:50px;font-size:17px;letter-spacing:-.015em}
 /* Tablet / large screen in landscape, with a plan loaded: plan + button on the left, stops on the right */
-.shead{display:flex;flex-direction:column;gap:16px}
+.shead{display:flex;flex-direction:row;align-items:flex-start;gap:12px}
+.shead .stitle{flex:1;min-width:0}
+/* Round icon button (44 × 44 pt), as iOS toolbar buttons: Share report, beside the survey name */
+.iconbtn{flex:none;display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;padding:0;border:0;border-radius:50%;
+  background:var(--btn);color:var(--label);-webkit-tap-highlight-color:transparent;transition:background-color var(--t) var(--ease),opacity var(--t) var(--ease)}
+@media (hover:hover){.iconbtn:hover{background:var(--btn-hover)}}
+.iconbtn:focus-visible{box-shadow:0 0 0 2px var(--content),0 0 0 4px var(--accent)}
+.iconbtn svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.iconbtn[aria-disabled="true"]{opacity:.45}                 /* nothing to share yet: still tappable, says why */
+.iconbtn .spin{display:none;width:18px;height:18px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%}
+.iconbtn[aria-busy="true"] svg{display:none}
+.iconbtn[aria-busy="true"] .spin{display:block;animation:spin .8s linear infinite}
+.iconbtn .lbl{display:none}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes spinfade{from{opacity:.3}}
+@media (prefers-reduced-motion:reduce){.iconbtn[aria-busy="true"] .spin{animation:spinfade 1s ease-in-out infinite alternate}}
 .leftcol,.rightcol{display:flex;flex-direction:column;gap:16px;min-width:0}
 .rightcol{gap:0}
 @media (min-width:900px) and (orientation:landscape){
@@ -327,6 +342,9 @@ details.settings .in{padding:4px 16px 16px;display:flex;flex-direction:column;ga
     grid-template-columns:minmax(0,1.75fr) minmax(320px,1fr);grid-template-rows:auto minmax(0,1fr);gap:14px 28px;padding-block:16px}
   #surveyView.split .shead{grid-column:1 / -1;flex-direction:row;align-items:center;gap:16px}
   #surveyView.split .shead .stitle{flex:1;min-width:0}
+  /* Room to spare: the share button says Share */
+  #surveyView.split #reportBtn{width:auto;gap:8px;padding:0 18px 0 15px;border-radius:22px;font-weight:600;font-size:15px;letter-spacing:-.01em}
+  #surveyView.split #reportBtn .lbl{display:inline}
   #surveyView.split .leftcol{min-height:0;gap:10px}
   #surveyView.split #mapPanel{flex:1;min-height:0;display:flex;flex-direction:column}
   #surveyView.split .mapscroll{flex:1;max-height:none;min-height:0}
@@ -561,7 +579,7 @@ body.editing{overflow:hidden}
     <div class="row listhead">
       <div class="lh-title">
         <h1 class="pg">Surveys</h1>
-        <p class="sub" id="listSub">Saved on this device. Works without a signal.</p>
+        <p class="sub" id="listSub" hidden></p>
       </div>
       <button class="btn" id="importBtn">Import</button>
       <button class="btn primary" id="newBtn">+ New survey</button>
@@ -569,7 +587,7 @@ body.editing{overflow:hidden}
     <p class="syncline" id="syncLine" hidden><span id="syncText"></span> <button type="button" id="syncNowBtn">Sync now</button></p>
     <form class="form" id="newForm" hidden autocomplete="off">
       <label class="fl">Site / project name
-        <input class="field" id="nsName" maxlength="90" placeholder="e.g. Zoo — Savanna exhibit" required>
+        <input class="field" id="nsName" maxlength="90" placeholder="Survey name" required>
       </label>
       <label class="fl">Surveyor
         <input class="field" id="nsSurveyor" maxlength="60" placeholder="Your name">
@@ -605,10 +623,8 @@ body.editing{overflow:hidden}
       <input id="svName" aria-label="Survey name" maxlength="90" placeholder="Name this survey">
       <div class="meta"><span><b id="cStops">0</b> <span id="cStopsLbl">pins</span></span><span><b id="cPhotos">0</b> photos</span><span id="cIssuesWrap" hidden><b id="cIssues" style="color:var(--issue)">0</b><span id="cIssuesLbl"> issues</span></span><span id="svSurveyor"></span></div>
     </div>
-    <div class="row">
-      <span class="spacer"></span>
-      <button class="btn dark" id="reportBtn" disabled>Build report</button>
-    </div></div>
+    <button class="iconbtn" id="reportBtn" aria-label="Share report" title="Share report"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5M5 12v8h14v-8"/></svg><span class="spin" aria-hidden="true"></span><span class="lbl" aria-hidden="true">Share</span></button>
+    </div>
     <div class="leftcol">
       <section class="panel" id="mapPanel" aria-label="Site plan"></section>
       <div class="actionbar" id="actionBar"><div class="in"><button class="btn primary" id="addBtn">+ Drop pin</button></div></div>
@@ -725,7 +741,7 @@ body.editing{overflow:hidden}
 <div class="modal" id="driveDlg" hidden role="dialog" aria-labelledby="driveTitle">
   <div class="card">
     <h3 id="driveTitle">Google Drive backup</h3>
-    <p id="driveInfo">Saves every survey to an “Observer Backups” folder in your Google Drive while the app is open. To restore one, import its file.</p>
+    <p id="driveInfo"></p>
     <label class="check" id="drivePdfRow" hidden><input type="checkbox" id="drivePdf"> Also save the PDF report of the open survey</label>
     <p class="drivestat" id="driveStat" hidden></p>
     <form class="coderow" id="driveCodeRow" hidden>

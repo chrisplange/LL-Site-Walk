@@ -1,13 +1,16 @@
-/* Observer: Small helpers: DOM lookup, escaping, toasts, show/hide animation, image shrinking. */
+/* Small helpers: DOM lookup, escaping, toasts, show/hide animation, image shrinking. */
+
+import { BRAND } from './brand.js';
 
 /* ---------------- helpers ---------------- */
 /** @type {(id: string) => any} Typed loosely: elements are inputs, buttons, images… and the code knows which. */
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
+/* Settings saved on the device. Every key gets the brand's prefix, so two brands on one web address keep apart. */
 const ls = {
-  get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch (_) { return d; } },
-  set(k, v) { try { localStorage.setItem(k, v); } catch (_) {} }
+  get(k, d) { try { const v = localStorage.getItem(BRAND.lsPrefix + k); return v == null ? d : v; } catch (_) { return d; } },
+  set(k, v) { try { localStorage.setItem(BRAND.lsPrefix + k, v); } catch (_) {} }
 };
 function fmtDate(iso, withTime = true) {
   if (!iso) return '';
@@ -28,13 +31,14 @@ function vanish(el, ms = 200) {
 /* A small pill that floats above the bottom action bar (never over it) and lets taps through. */
 function toast(msg, ms = 4500) {
   const t = $('toast'); t.textContent = msg;
-  ms = Math.min(ms, 1200 + String(msg).length * 28);  // as long as it takes to read: ~1.5 s for "Pin 3 moved", 4 s cap for long errors
+  if (ms !== Infinity) ms = Math.min(ms, 1200 + String(msg).length * 28);  // as long as it takes to read: ~1.5 s for "Pin 3 moved", 4 s cap for long errors; Infinity: until the next toast or hideToast()
   const bar = $('actionBar');
   const lift = bar && !bar.hidden && !$('surveyView').hidden && $('sheet').hidden && getComputedStyle(bar).position === 'fixed'
     ? Math.max(0, innerHeight - bar.getBoundingClientRect().top) : 0;
   t.style.setProperty('--lift', lift + 'px');
-  appear(t); clearTimeout(t._t); t._t = setTimeout(() => vanish(t, 180), ms);
+  appear(t); clearTimeout(t._t); if (ms !== Infinity) t._t = setTimeout(() => vanish(t, 180), ms);
 }
+function hideToast() { const t = $('toast'); clearTimeout(t._t); if (!t.hidden) vanish(t, 180); }
 function storageMsg(e) {
   if (e && (e.name === 'QuotaExceededError' || /quota/i.test(e.message || '')))
     return 'This device is out of room for the app. Share and delete an old survey to free space.';
@@ -77,4 +81,4 @@ function dropCanvas(c) { if (!c) return; c.width = c.height = 0; c.remove(); } /
 /* getContext returns null once iOS's canvas memory budget is used up */
 function ctx2d(c) { const x = c.getContext('2d'); if (!x) { dropCanvas(c); throw new Error('the device ran out of memory for images'); } return x; }
 
-export { $, appear, calm, ctx2d, dropCanvas, esc, fmtDate, loadImg, ls, shrink, storageMsg, toast, twoTap, uid, vanish };
+export { $, appear, calm, ctx2d, dropCanvas, esc, fmtDate, hideToast, loadImg, ls, shrink, storageMsg, toast, twoTap, uid, vanish };

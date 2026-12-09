@@ -1,4 +1,4 @@
-/* Observer: The survey screen: plan sheets and their tabs, drawing the plan and its pins, back to the list, the Appearance menu. */
+/* The survey screen: plan sheets and their tabs, drawing the plan and its pins, back to the list, the Appearance menu. */
 import { $, appear, esc, uid, vanish } from './util.js';
 import { blobURL, clearURLs, idb } from './db.js';
 import { S, show, touch } from './state.js';
@@ -49,7 +49,7 @@ function renderSurvey(full) {
   $('addBtn').textContent = mv ? `Cancel moving pin ${mv.n}` : hasMap ? (S.armed ? 'Tap the plan… (cancel)' : '+ Drop pin') : '+ New pin';
   $('addBtn').classList.toggle('armed', S.armed || !!mv);
   $('addBtn').classList.toggle('primary', !S.armed && !mv);
-  $('reportBtn').disabled = !S.stops.length;
+  $('reportBtn').setAttribute('aria-disabled', String(!S.stops.length));   // still tappable: it says to add a pin first
   renderMap(); renderStops(); renderSettings(full);
   if (S.selId) renderSheet(false);
 }
@@ -128,14 +128,14 @@ function start() {
   /* Settings gear: Appearance menu (Linen / Dark / Automatic) */
   (() => {
     const btn = $('gearBtn'), menu = $('gearMenu'), items = [...menu.querySelectorAll('[data-theme-opt]')];
-    const mark = () => { const t = window.observerTheme ? window.observerTheme.get() : 'linen'; items.forEach(b => b.setAttribute('aria-checked', String(b.dataset.themeOpt === t))); };
+    const mark = () => { const t = window.appTheme ? window.appTheme.get() : 'linen'; items.forEach(b => b.setAttribute('aria-checked', String(b.dataset.themeOpt === t))); };
     const open = on => {
       if (on) appear(menu); else vanish(menu, 140);
       btn.setAttribute('aria-expanded', String(on));
       if (on) { mark(); (items.find(b => b.getAttribute('aria-checked') === 'true') || items[0]).focus(); }
     };
     btn.onclick = e => { e.stopPropagation(); open(menu.hidden || menu.classList.contains('leaving')); };
-    items.forEach(b => b.onclick = () => { if (window.observerTheme) window.observerTheme.set(b.dataset.themeOpt); mark(); setTimeout(() => { open(false); btn.focus(); }, 160); });
+    items.forEach(b => b.onclick = () => { if (window.appTheme) window.appTheme.set(b.dataset.themeOpt); mark(); setTimeout(() => { open(false); btn.focus(); }, 160); });
     document.addEventListener('click', e => { if (!menu.hidden && !menu.contains(e.target) && e.target !== btn) open(false); });
     document.addEventListener('keydown', e => {
       if (menu.hidden) return;

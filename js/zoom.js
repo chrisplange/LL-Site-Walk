@@ -1,4 +1,4 @@
-/* Observer: Zooming the plan: pinch and the +/− buttons, and sharp zoom (redraws PDF sheets crisply up close). */
+/* Zooming the plan: pinch and the +/− buttons, and sharp zoom (redraws PDF sheets crisply up close). */
 import { $, ctx2d, dropCanvas } from './util.js';
 import { idb } from './db.js';
 import { S } from './state.js';

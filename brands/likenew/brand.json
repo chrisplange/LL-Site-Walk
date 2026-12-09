@@ -1,0 +1,9 @@
+{
+  "cachePrefix": "likenew",
+  "themeKey": "likenew.theme",
+  "manifest": {
+    "name": "LikeNew",
+    "short_name": "LikeNew",
+    "description": "Offline site survey: drop pins on a plan, add photos and notes, share a PDF report."
+  }
+}
