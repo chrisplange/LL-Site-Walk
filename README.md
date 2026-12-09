@@ -1,7 +1,5 @@
 # Observer — offline site survey app
 
-By Lumber & Light.
-
 Drop pins on a site plan, add photos and notes at each pin, and share a PDF report. After the first install it runs with no internet at all. Surveys save on the device and, on Cloudflare hosting with sync, follow each person's sign-in.
 
 ## 1. Host it once (you, about 10 minutes)
