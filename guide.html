@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#e9e6e2">
+<title>How to use</title>
+<link rel="icon" href="icons/favicon.svg" type="image/svg+xml">
+<script>
+/* Same theme as the app (⚙ → Appearance) */
+(function () {
+  var KEY = 'observer.theme', t = 'linen';
+  try { t = localStorage.getItem(KEY) || 'linen'; } catch (e) {}
+  var dark = t === 'dark' || (t === 'auto' && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
+  if (dark) { document.documentElement.dataset.theme = 'dark'; document.querySelector('meta[name="theme-color"]').content = '#151515'; }
+})();
+</script>
+<style>
+/* The how-to guide, opened from ⚙ → How to use. Saved with the app, so it opens with no signal. The app's name is
+   filled in from js/brand.js, so the same page serves every brand. Screenshots: guide/ (made with the app). */
+@font-face{font-family:"Inter";src:url(fonts/inter-var.woff2) format("woff2");font-weight:100 900;font-display:swap}
+:root{--bg:#f6f4f1;--card:#fcfbf9;--ink:#2b2927;--soft:#5f5a55;--line:#e2ded8;--accent:#5c5650;--key:#e4e0db;--bar:#ece9e5}
+[data-theme="dark"]{color-scheme:dark;--bg:#151515;--card:#1f1f1f;--ink:#ecebe9;--soft:#a9a6a2;--line:#2e2e2e;--accent:#6b655f;--key:#2c2c2c;--bar:#1b1b1b}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 Inter,-apple-system,system-ui,sans-serif;letter-spacing:-.006em}
+.top{position:sticky;top:0;z-index:1;background:var(--bar);border-bottom:1px solid var(--line);padding:calc(10px + env(safe-area-inset-top)) 20px 10px}
+.top a{display:inline-flex;align-items:center;gap:6px;min-height:44px;color:var(--ink);font-weight:600;text-decoration:none}
+.top svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+main{max-width:640px;margin:0 auto;padding:24px 20px calc(48px + env(safe-area-inset-bottom))}
+h1{font-size:32px;line-height:1.15;letter-spacing:-.025em;margin:8px 0 10px}
+.lead{font-size:18px;color:var(--soft);margin:0 0 20px}
+nav ol{margin:0 0 8px;padding:14px 18px 14px 38px;background:var(--card);border:1px solid var(--line);border-radius:12px}
+nav li{padding:3px 0}
+nav a{color:var(--ink)}
+section{padding-top:28px;margin-top:28px;border-top:1px solid var(--line)}
+h2{font-size:23px;line-height:1.25;letter-spacing:-.018em;margin:0 0 12px}
+h2 .n{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;margin-right:8px;border-radius:50%;background:var(--accent);color:#fff;font-size:16px;vertical-align:2px}
+p,li{margin:0 0 10px}
+ol.steps,ul{padding-left:22px;margin:0 0 12px}
+b{font-weight:650}
+.k{display:inline-block;padding:0 7px;border-radius:6px;background:var(--key);font-weight:600;font-size:15px;white-space:nowrap}
+figure{margin:16px auto 20px;max-width:330px}
+figure img{display:block;width:100%;height:auto;border-radius:14px;border:1px solid var(--line);box-shadow:0 6px 22px rgba(43,41,39,.10)}
+figcaption{font-size:14px;color:var(--soft);text-align:center;margin-top:8px}
+.tip{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:10px;padding:12px 14px;margin:14px 0}
+.how{font-size:15px;color:var(--soft)}
+.how a{color:var(--ink)}
+.icon{display:inline-block;width:18px;height:18px;vertical-align:-3px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.platforms{display:grid;gap:12px;margin:12px 0}
+.platform{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.platform h3{margin:0 0 6px;font-size:17px}
+.platform ol{margin:0 0 6px;padding-left:20px}
+@media (min-width:600px){.platforms{grid-template-columns:1fr 1fr}}
+</style>
+</head>
+<body>
+<div class="top"><a href="./"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Back to <span data-app>the app</span></a></div>
+<main>
+<h1>How to use <span data-app>the app</span></h1>
+<p class="lead">Walk the site, drop a pin wherever there’s something to note, add photos and notes, then share a PDF report. It works without a signal and keeps everything on your phone.</p>
+
+<nav aria-label="Contents"><ol>
+  <li><a href="#install">Put it on your phone</a></li>
+  <li><a href="#start">Start a survey</a></li>
+  <li><a href="#pins">Drop a pin where you are</a></li>
+  <li><a href="#photos">Add photos and notes</a></li>
+  <li><a href="#share">Share the report</a></li>
+  <li><a href="#move">Move a survey to another phone</a></li>
+  <li><a href="#know">Good to know</a></li>
+</ol></nav>
+
+<section id="install">
+<h2><span class="n">1</span>Put it on your phone</h2>
+<p>Do this once, somewhere with a signal.</p>
+<div class="platforms">
+  <div class="platform"><h3>iPhone or iPad</h3>
+    <ol><li>Open this web address in <b>Safari</b>.</li>
+      <li>Tap <b>Share</b> <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5M5 12v8h14v-8"/></svg>, then <b>Add to Home Screen</b>, then <b>Add</b>.</li></ol>
+    <p class="how">Can’t find it? See Apple’s guide: <a href="https://support.apple.com/guide/iphone/bookmark-a-website-iph42ab2f3a7/ios">Add a website icon to your Home Screen</a>.</p></div>
+  <div class="platform"><h3>Android</h3>
+    <ol><li>Open this web address in <b>Chrome</b>.</li>
+      <li>Tap <b>⋮</b> (top right), then <b>Add to home screen</b> or <b>Install app</b>.</li></ol>
+    <p class="how">Can’t find it? See Google’s guide: <a href="https://support.google.com/chrome/answer/9658361?hl=en&amp;co=GENIE.Platform%3DAndroid">Use web apps on Android</a>.</p></div>
+</div>
+<p>Open <span data-app>the app</span> from its new icon and wait until the top right says <b>● Ready</b>. From then on it works anywhere, even with no signal.</p>
+<p class="tip">Always open it from the Home Screen icon, not from a browser tab. iPhones can clear data from websites you haven’t visited lately, but not from apps on the Home Screen.</p>
+</section>
+
+<section id="start">
+<h2><span class="n">2</span>Start a survey</h2>
+<ol class="steps">
+  <li>Tap <span class="k">+ New survey</span>.</li>
+  <li>Type the site’s name and your name.</li>
+  <li>Choose <b>I have a plan</b> if you have a drawing (a PDF or a picture), or <b>No plan</b>.</li>
+  <li>Tap <span class="k">Create survey</span>. With a plan, tap <b>Load plan</b> and pick the file. For a PDF with several pages, tap each page you need, then <b>Add</b>.</li>
+</ol>
+<figure><img src="guide/1-new-survey.jpg" width="780" height="1120" alt="The new survey form: site name, surveyor, and a choice of I have a plan or No plan." loading="lazy"></figure>
+</section>
+
+<section id="pins">
+<h2><span class="n">3</span>Drop a pin where you are</h2>
+<ol class="steps">
+  <li>Tap <span class="k">+ Drop pin</span> at the bottom of the screen.</li>
+  <li>Tap the spot on the plan where you’re standing. The pin gets the next number.</li>
+</ol>
+<figure><img src="guide/2-drop-pin.jpg" width="780" height="1580" alt="A floor plan with two numbered pins, one red for an issue, and the list of pins underneath." loading="lazy"><figcaption>Pins are numbered in the order you walk. Red pins are issues.</figcaption></figure>
+<ul>
+  <li><b>Zoom:</b> pinch the plan, or use <b>+</b> and <b>−</b>.</li>
+  <li><b>Pin in the wrong place?</b> Press and hold it, then drag it.</li>
+  <li><b>No plan?</b> Tap <span class="k">+ New pin</span> at each spot and type where you are.</li>
+  <li><b>More than one drawing?</b> Tap <b>+ Sheet</b>. Tabs above the plan switch between them.</li>
+</ul>
+</section>
+
+<section id="photos">
+<h2><span class="n">4</span>Add photos and notes</h2>
+<p>The pin opens as soon as you drop it.</p>
+<ol class="steps">
+  <li>Tap <span class="k">Take photo</span>, or <span class="k">Add from library</span> for photos you already took.</li>
+  <li>Type the <b>location</b> (places you’ve used before appear as buttons) and any <b>notes</b>.</li>
+  <li>Something wrong? Tick <b>Issue</b>. The pin turns red and the report lists it under Issues.</li>
+  <li>Tap <span class="k">Done</span>. Everything saves as you type.</li>
+</ol>
+<figure><img src="guide/3-pin.jpg" width="780" height="1200" alt="An open pin with two photos, the location Plant room, a note, and Issue ticked." loading="lazy"></figure>
+<p><b>Point something out:</b> tap a photo, tap <b>↗ Arrow</b>, then drag from where the arrow starts to the thing it points at. Type a name for the photo in the box underneath if you like. Your original photo is kept as it was.</p>
+<figure><img src="guide/4-photo.jpg" width="780" height="1688" alt="A photo of an electrical panel with a red arrow pointing at the main switch, named Main switch." loading="lazy"></figure>
+</section>
+
+<section id="share">
+<h2><span class="n">5</span>Share the report</h2>
+<ol class="steps">
+  <li>Tap the share button <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5M5 12v8h14v-8"/></svg> at the top right, beside the survey’s name.</li>
+  <li>Wait a moment while the PDF is made. The message at the bottom shows how far it has got.</li>
+  <li>Tap <span class="k">Share…</span> to send it by email, Teams, AirDrop or to Files. No signal? Tap <b>Save / open</b> and send it later.</li>
+</ol>
+<figure><img src="guide/5-share-button.jpg" width="780" height="224" alt="The survey's name with the round share button at the top right." loading="lazy"></figure>
+<figure><img src="guide/6-report-ready.jpg" width="780" height="432" alt="Report ready, with Share, Save / open and Close buttons." loading="lazy"></figure>
+</section>
+
+<section id="move">
+<h2><span class="n">6</span>Move a survey to another phone</h2>
+<ol class="steps">
+  <li>Open the survey, tap <b>Survey settings</b> (below the pins), then <span class="k">Export survey file</span>.</li>
+  <li>Tap <b>Share…</b> and send the file to the other phone, by AirDrop or email for example.</li>
+  <li>On the other phone, tap <span class="k">Import</span> on the Surveys screen and choose the file.</li>
+</ol>
+<figure><img src="guide/7-export.jpg" width="780" height="304" alt="The Export survey file button in Survey settings." loading="lazy"></figure>
+<figure><img src="guide/8-list.jpg" width="780" height="472" alt="The Surveys screen with the Import and New survey buttons." loading="lazy"></figure>
+<p>Finish a survey on one phone before carrying on with it on another: changes made on both don’t merge. With two or more surveys, <b>Export all surveys</b> at the bottom of the Surveys screen moves them all at once.</p>
+</section>
+
+<section id="know">
+<h2>Good to know</h2>
+<ul>
+  <li><b>Your surveys are only on this phone.</b> Removing the app removes them too. Share the report or export the survey before you change phones.</li>
+  <li><b>Free up space</b> once a report is sent: Survey settings → <b>Delete survey</b>, then tap it again to confirm.</li>
+  <li><b>Updates install themselves</b> when you open the app with a signal. Your surveys are kept.</li>
+  <li><b>Dark mode:</b> tap ⚙ on the Surveys screen and choose <b>Dark</b>.</li>
+  <li><b>PDF plans on iPhone</b> need iOS 16.4 or later (Settings → General → Software Update).</li>
+</ul>
+</section>
+</main>
+<script type="module">
+  import { BRAND } from './js/brand.js';
+  document.title = 'How to use ' + BRAND.name;
+  for (const el of document.querySelectorAll('[data-app]')) el.textContent = BRAND.name;
+</script>
+</body>
+</html>

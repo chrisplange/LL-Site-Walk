@@ -1,7 +1,7 @@
 /* Service worker: caches the whole app so it opens with no signal.
    To ship an update, change VERSION (and APP_VERSION in js/config.js); phones pick it up the next time they open the app online.
    VERSION is "<brand>-<version>". Other apps on the same web address have their own caches, so only this brand's are cleared. */
-const VERSION = 'observer-2.15.0';
+const VERSION = 'observer-2.15.1';
 const PREFIX = VERSION.slice(0, VERSION.lastIndexOf('-') + 1);
 const OLD_NAMES = ['sitewalk-'];   // the cache's name in early versions (up to 2.4.0): nothing uses those now
 const ASSETS = [
@@ -11,12 +11,13 @@ const ASSETS = [
   './vendor/pdfjs/pdf.min.mjs', './vendor/pdfjs/pdf.worker.min.mjs', './vendor/pdfjs/wasm/jbig2.wasm', './vendor/pdfjs/wasm/openjpeg.wasm',
   './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png', './icons/apple-touch-icon.png', './icons/favicon.svg', './icons/favicon-32.png',
   './brand/ll-logo.svg', './brand/ll-logo-h.svg', './fonts/inter-var.woff2', './fonts/TimelessSerif-Medium.woff2',
-  './fonts/report/Inter-Regular.ttf', './fonts/report/Inter-Bold.ttf', './fonts/report/Inter-Italic.ttf'
+  './fonts/report/Inter-Regular.ttf', './fonts/report/Inter-Bold.ttf', './fonts/report/Inter-Italic.ttf',
+  './guide.html', './guide/1-new-survey.jpg', './guide/2-drop-pin.jpg', './guide/3-pin.jpg', './guide/4-photo.jpg', './guide/5-share-button.jpg', './guide/6-report-ready.jpg', './guide/7-export.jpg', './guide/8-list.jpg'
 ];
 /* Some hosts (Cloudflare Pages) redirect /index.html to /. Browsers refuse to open a page from a
    cached redirect, so every file is stored as a clean, non-redirected copy. A redirect that lands on the wrong
    kind of file (a sign-in page in place of a script) fails the install, so the working copy stays. */
-const KIND = { js: 'javascript', mjs: 'javascript', wasm: 'wasm|octet-stream', html: 'html', webmanifest: 'json', png: 'image/png', svg: 'image/svg', woff2: 'font', ttf: 'font|octet-stream' }; // patterns: hosts send .ttf as font/ttf, font/sfnt, application/x-font-ttf or octet-stream
+const KIND = { js: 'javascript', mjs: 'javascript', wasm: 'wasm|octet-stream', html: 'html', webmanifest: 'json', png: 'image/png', jpg: 'image/jpeg', svg: 'image/svg', woff2: 'font', ttf: 'font|octet-stream' }; // patterns: hosts send .ttf as font/ttf, font/sfnt, application/x-font-ttf or octet-stream
 const kindOk = (a, r) => { const want = KIND[(a.match(/\.(\w+)$/) || [, 'html'])[1]]; return !want || RegExp(want).test(r.headers.get('content-type') || ''); };
 const clean = (r, a) => !r.redirected ? r : a && !kindOk(a, r) ? Promise.reject(new Error(a + ' redirected to ' + r.url))
   : r.blob().then(b => new Response(b, { status: r.status, statusText: r.statusText, headers: r.headers }));
@@ -42,8 +43,12 @@ self.addEventListener('fetch', e => {
   if (url.pathname.startsWith(new URL(self.registration.scope).pathname + 'api/')) return;
   /* "?signin=…" skips the cache so a sign-in page (team access) can show, then loads the app fresh */
   if (req.mode === 'navigate' && url.searchParams.has('signin')) return;
-  /* Only the app's own page opens from the cache; any other page goes to the network */
+  /* Only the app's own page and its how-to guide open from the cache; any other page goes to the network */
   const scope = new URL(self.registration.scope).pathname;
+  if (req.mode === 'navigate' && url.pathname === scope + 'guide.html') {
+    e.respondWith(caches.match('./guide.html', { cacheName: VERSION }).then(hit => hit ? clean(hit) : fetch(req)));
+    return;
+  }
   if (req.mode === 'navigate' && url.pathname !== scope && url.pathname !== scope + 'index.html') return;
   if (req.mode === 'navigate') {
     e.respondWith(caches.match('./', { cacheName: VERSION }).then(hit => hit || caches.match('./index.html', { cacheName: VERSION })).then(hit => hit ? clean(hit) : fetch(req)));

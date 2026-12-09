@@ -71,6 +71,7 @@ function start() {
   window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredPrompt = e; renderInstall(); });
   $('installGo').onclick = async () => { if (!deferredPrompt) return; deferredPrompt.prompt(); await deferredPrompt.userChoice.catch(() => {}); deferredPrompt = null; vanish($('installBanner')); };
   $('installX').onclick = () => { ls.set('installDismissed', '1'); vanish($('installBanner')); };
+  $('helpItem').onclick = () => { flushSaves(); location.href = 'guide.html'; };
   $('signinGo').onclick = () => { flushSaves(); location.href = './?signin=' + Date.now(); };
   /* After signing in, drop the ?signin marker from the address */
   if (/[?&]signin=/.test(location.search)) history.replaceState(null, '', location.pathname);

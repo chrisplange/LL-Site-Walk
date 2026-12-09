@@ -2,6 +2,8 @@
 
 Drop pins on a site plan, add photos and notes at each pin, and share a PDF report. After the first install it runs with no internet at all. Surveys save on the device and, on Cloudflare hosting with sync, follow each person's sign-in.
 
+**Using the app?** A how-to guide with pictures is built in: ⚙ on the Surveys screen → **How to use**. It works with no signal.
+
 ## 1. Host it once (you, about 10 minutes)
 
 The app is a folder of static files. It needs to live at an **https://** address, because phones only allow offline mode on secure sites. It needs no server and no database: surveys are stored on each phone. Survey data only leaves the phone when someone shares a report or a survey file, or turns on one of the optional extras below (sync, Google Drive backup).
