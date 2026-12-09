@@ -21,6 +21,12 @@ export const test = base.extend({
     page.on('pageerror', e => errors.push(e.message));
     page.on('console', m => consoleLog.push(`[${m.type()}] ${m.text()}`.slice(0, 500)));
     await use(page);
+    /* Once a test has stopped its own server, WebKit (in Playwright) reports each request that can't connect as an
+       uncaught error, even when the app catches it. Those are left out; any other error still fails the test. */
+    if (testInfo.annotations.some(a => a.type === 'site stopped') && testInfo.project.name === 'webkit') {
+      const netNoise = /^TypeError: Load failed$|due to access control checks\.?$/;
+      for (let i = errors.length - 1; i >= 0; i--) if (netNoise.test(errors[i])) consoleLog.push('[ignored page error] ' + errors.splice(i, 1)[0]);
+    }
     if (testInfo.status !== testInfo.expectedStatus || errors.length) {
       const toast = await page.locator('#toast').textContent({ timeout: 1000 }).catch(() => null);
       console.log(`\n--- ${testInfo.title} [${testInfo.project.name}]\nLast toast: ${toast || '(none)'}\nConsole:\n${consoleLog.join('\n') || '(empty)'}\n---`);
@@ -30,14 +36,18 @@ export const test = base.extend({
   /* A copy of the site on its own server, for offline tests: go there, wait for Ready, then stop() it. With the
      server gone, everything has to come from the phone's offline cache, as on a site with no signal. (Playwright's
      own offline switch doesn't work for this in WebKit.) */
-  ownServer: async ({}, use) => {
+  ownServer: async ({}, use, testInfo) => {
     const server = await startServer(0);
     const sockets = new Set();
     server.on('connection', s => { sockets.add(s); s.on('close', () => sockets.delete(s)); });
     let stopped = false;
-    const stop = () => new Promise(res => { if (stopped) return res(); stopped = true; server.close(() => res()); for (const s of sockets) s.destroy(); });
+    const close = () => new Promise(res => {
+      if (stopped) return res();
+      stopped = true; server.close(() => res()); for (const s of sockets) s.destroy();
+    });
+    const stop = () => { testInfo.annotations.push({ type: 'site stopped', description: 'the test stopped its own server' }); return close(); };
     await use({ url: `http://localhost:${server.address().port}/`, stop });
-    await stop();
+    await close();
   },
 });
 

@@ -33,9 +33,8 @@ self.addEventListener('fetch', e => {
   if (url.origin !== self.location.origin) return;
   /* Never touch the host's own pages, such as the Cloudflare Access sign-in (/cdn-cgi/…) */
   if (url.pathname.includes('/cdn-cgi/')) return;
-  /* Sync requests, and the app's check for an expired team sign-in, always go to the server */
+  /* Sync requests always go to the server */
   if (url.pathname.startsWith(new URL(self.registration.scope).pathname + 'api/')) return;
-  if (url.searchParams.has('signin-check')) return;
   /* "?signin=…" skips the cache so a sign-in page (team access) can show, then loads the app fresh */
   if (req.mode === 'navigate' && url.searchParams.has('signin')) return;
   /* Only the app's own page opens from the cache; any other page goes to the network */
