@@ -3,7 +3,7 @@
    Everything is saved on the device first (IndexedDB), so it works with no signal. When the app is hosted with
    its sync server (_worker.js on Cloudflare), surveys also sync to the signed-in person's account. */
 
-const APP_VERSION = '1.3.0';
+const APP_VERSION = '1.4.0';
 /* Report header/footer text. Set `site` to a web address to show it in the footer. */
 const BRAND = { name: 'LikeNew', tagline: 'Site survey report', site: '', logo: 'brand/ll-logo.svg' };
 
@@ -1526,6 +1526,11 @@ async function buildReport(progress) {
   const issues = stops.filter(p => p.issue);
   let y = CT;
   const ensure = (h) => { if (y + h > BOTTOM) { doc.addPage(); y = CT; return true; } return false; };
+  /* Tap a pin on the plan, an issue or a summary row to jump to that pin's details. Detail pages come last, so
+     links are noted as the page is laid out and added once every pin's page is known. */
+  const pageNo = () => doc.internal.getCurrentPageInfo().pageNumber;
+  const jumps = [], pinAt = {};          // jumps: {page, x, y, w, h, id, num?: {x, y}}; pinAt[id] = {page, top}
+  const jump = (id, x, yy, w, h, num) => jumps.push({ page: pageNo(), x, y: yy, w, h, id, num });
   const sectionHead = (t) => {
     ensure(40);
     font('bold'); doc.setFontSize(12); doc.setTextColor(...BLACK);
@@ -1543,7 +1548,8 @@ async function buildReport(progress) {
   let tl = doc.splitTextToSize(s.name || 'Untitled survey', CW - 36);
   if (tl.length > 1) { doc.setFontSize(19); tl = clip(s.name, CW - 36, 2); } // two lines: smaller and higher, clear of the meta row
   doc.text(tl, M + 18, y + (tl.length > 1 ? 47 : 52));
-  const meta = [['Surveyor', s.surveyor || '—'], ['Date', fmtDate(s.createdAt, false)], ['Pins', String(stops.length)], ['Photos', String(totalPhotos)], ['Issues', String(issues.length)]];
+  const meta = [['Surveyor', s.surveyor || '—'], ['Date', fmtDate(s.createdAt, false)], ['Pins', String(stops.length)], ['Photos', String(totalPhotos)]];
+  if (issues.length) meta.push(['Issues', String(issues.length)]);   // only when something is flagged; "Issues 0" reads oddly
   let mx = M + 18; doc.setFontSize(9);
   for (const [k, v] of meta) {
     font('normal'); doc.setTextColor(170, 170, 170); doc.text(k.toUpperCase(), mx, y + 88, { charSpace: 0.6 });
@@ -1573,9 +1579,11 @@ async function buildReport(progress) {
       const x = M + (CW - w) / 2;
       doc.addImage(img.data, 'JPEG', x, y, w, h, undefined, 'FAST');
       doc.setDrawColor(...DIV); doc.setLineWidth(0.75); doc.rect(x, y, w, h);
+      { const k = w / img.w, r = Math.max(14, Math.max(img.w, img.h) * 0.016) * k, hr = Math.max(r * 1.25, 7);   // same pin size as pinPainter
+        for (const p of pins) { const px = x + p.x * w, py = y + p.y * h, cy = py - r * 1.4; jump(p.id, px - hr, cy - hr, hr * 2, py - cy + hr); } }
       y += h + 12;
       font('italic'); doc.setFontSize(8.5); doc.setTextColor(...MID);
-      const cap = (multi ? `Pins on this sheet: ${pins.map(p => p.n).join(', ')}. ` : 'Numbered pins mark where each note and photo was taken. ') + (pins.some(p => p.issue) ? 'Red pins are issues.' : '');
+      const cap = (multi ? `Pins on this sheet: ${pins.map(p => p.n).join(', ')}. ` : 'Numbered pins mark where each note and photo was taken. ') + (pins.some(p => p.issue) ? 'Red pins are issues. ' : '') + 'Tap a pin to go to its details.';
       doc.text(doc.splitTextToSize(cap, CW), M, y + 4);
       y += 18;
     }
@@ -1611,7 +1619,9 @@ async function buildReport(progress) {
       if (dl.length) { doc.setTextColor(...MID); for (const l of dl) { doc.text(l, M + 38, y); y += 13; } doc.setTextColor(...BLACK); }
       for (const l of nl) { doc.text(l, M + 38, y); y += 13; }
       doc.setFontSize(8.5); doc.setTextColor(...MID);
-      doc.text(`Pin ${p.n}${multi && sheetName(p.sheetId) ? ' · ' + sheetName(p.sheetId) : ''} · ${p.photos?.length || 0} photo${(p.photos?.length || 0) === 1 ? '' : 's'} · details below`, M + 38, y); 
+      const lead = `Pin ${p.n}${multi && sheetName(p.sheetId) ? ' · ' + sheetName(p.sheetId) : ''} · details on page `;
+      doc.text(lead, M + 38, y);
+      jump(p.id, M, top, CW, h, { x: M + 38 + doc.getTextWidth(lead), y, size: 8.5, align: 'left' });
       y = Math.max(y, top + h) + 8;
     }
     y += 16;
@@ -1623,7 +1633,7 @@ async function buildReport(progress) {
   const cols = [{ t: '#', w: 30 }, { t: 'Location', w: 0 }];
   if (multi) cols.push({ t: 'Sheet', w: 80 });
   if (anyDims) cols.push({ t: 'Room (W × D · Clg)', w: 104 });
-  cols.push({ t: 'Notes', w: 0 }, { t: 'Photos', w: 46 });
+  cols.push({ t: 'Notes', w: 0 }, { t: 'Page', w: 42 });
   { const free = CW - cols.reduce((a, c) => a + c.w, 0); cols[1].w = Math.round(free * 0.38); cols[cols.length - 2].w = free - cols[1].w; }
   const cNote = cols.length - 2, cSheet = multi ? 2 : -1, cDim = anyDims ? (multi ? 3 : 2) : -1;
   const head = () => {
@@ -1659,7 +1669,7 @@ async function buildReport(progress) {
     if (multi) { doc.text(shl, cx + 7, y + 15, { lineHeightFactor: 1.28 }); cx += cols[cSheet].w; }
     if (anyDims) { doc.text(dml, cx + 7, y + 15, { lineHeightFactor: 1.28 }); cx += cols[cDim].w; }
     doc.text(nl, cx + 7, y + 15, { lineHeightFactor: 1.28 }); cx += cols[cNote].w;
-    doc.text(String(p.photos?.length || 0), cx + 7, y + 15);
+    jump(p.id, M, y, CW, rh, { x: cx + cols[cols.length - 1].w - 8, y: y + 15, size: 9, align: 'right' });   // page number filled in at the end
     y += rh;
   });
   y += 24;
@@ -1669,14 +1679,16 @@ async function buildReport(progress) {
   const hasPhotos = p => (p.photos?.length || 0) > 0;
   if (stops.length && hasPhotos(stops[0]) && y > CT) { doc.addPage(); y = CT; }
   sectionHead('Pin details');
-  const detailsTop = y;
+  const detailsTop = { page: pageNo(), y };
   let done = 0;
   for (const p of stops) {
-    if (hasPhotos(p) && y > detailsTop && y > CT) { doc.addPage(); y = CT; }
+    const atStart = pageNo() === detailsTop.page && y === detailsTop.y;   // right under the "Pin details" heading
+    if (hasPhotos(p) && !atStart && y > CT) { doc.addPage(); y = CT; }
     const shp = p.x != null ? sheets.find(x => x.id === p.sheetId) : null;
     let snip = null;
     if (shp) { progress(`Adding plan detail for pin ${p.n}…`); try { snip = await planSnip(shp, p, stops.filter(q => q.sheetId === shp.id && q.x != null)); } catch (_) {} }
     ensure(snip ? 54 + 210 * snip.h / snip.w + 18 : 70);
+    pinAt[p.id] = { page: pageNo(), top: Math.max(0, y - 10) };
     doc.setFillColor(...(p.issue ? RED_SOFT : LO)); doc.rect(M, y, CW, 28, 'F');
     doc.setDrawColor(...(p.issue ? RED : BLACK)); doc.setLineWidth(p.issue ? 2.5 : 1.5); doc.line(M, y, M + CW, y);
     font('bold'); doc.setFontSize(11.5); doc.setTextColor(...BLACK);
@@ -1690,12 +1702,12 @@ async function buildReport(progress) {
       font('normal'); doc.setTextColor(...MID);
     }
     y += 38;
-    const sub = [`${p.photos?.length || 0} photo${(p.photos?.length || 0) === 1 ? '' : 's'}`];
+    const sub = [];
     if (hasDims(p)) sub.push('Room: ' + dimsText(p, true));
     if (p.gps) sub.push(`GPS ${p.gps.lat}, ${p.gps.lon} (±${p.gps.acc} m)`);
     if (multi && sheetName(p.sheetId)) sub.push('Sheet: ' + sheetName(p.sheetId));
     if (sheets.length && p.x == null) sub.push('not pinned on plan');
-    doc.text(sub.join('  ·  '), M, y); y += 16;
+    if (sub.length) { doc.text(sub.join('  ·  '), M, y); y += 16; } else y += 2;
     if (snip) {
       // Plan close-up on the left, notes beside it
       const sw = 210, sh2 = sw * snip.h / snip.w;
@@ -1722,38 +1734,62 @@ async function buildReport(progress) {
     }
     const ph = p.photos || [];
     const gap = 12, colW = (CW - gap) / 2;
-    for (let i = 0; i < ph.length; i += 2) {
-      const pair = [];
-      for (let j = i; j < Math.min(i + 2, ph.length); j++) {
-        done++; progress(`Adding photo ${done} of ${totalPhotos}…`);
-        const mk = photoMarks(p, ph[j]);
-        let im = null; // one unreadable photo, or a phone out of image memory, skips that photo, not the report
-        try { im = await reportImage(ph[j], 1400, mk.length ? (ctx, w, h) => drawArrowsCanvas(ctx, w, h, mk) : null); } catch (e) { console.warn('photo skipped', e); }
-        if (im) {
-          let w = colW, h = colW * im.h / im.w;
-          if (h > colW * 1.3) { h = colW * 1.3; w = h * im.w / im.h; }
-          pair.push({ im, w, h, label: `${p.n}.${j + 1}`, name: photoName(p, ph[j]) });
-        }
-      }
-      if (!pair.length) continue;
+    /* Up to 4 photos are fitted onto the pin's page, smaller if need be, as long as every photo's long side stays
+       at least MIN_PHOTO pt (about 2 in); more than that, or too small, and they flow on to the next page at full size. */
+    const MIN_PHOTO = 140, FIT_MAX = 4;
+    const loadPhoto = async j => {
+      done++; progress(`Adding photo ${done} of ${totalPhotos}…`);
+      const mk = photoMarks(p, ph[j]);
+      let im = null; // one unreadable photo, or a phone out of image memory, skips that photo, not the report
+      try { im = await reportImage(ph[j], 1400, mk.length ? (ctx, w, h) => drawArrowsCanvas(ctx, w, h, mk) : null); } catch (e) { console.warn('photo skipped', e); }
+      if (!im) return null;
+      let w = colW, h = colW * im.h / im.w;
+      if (h > colW * 1.3) { h = colW * 1.3; w = h * im.w / im.h; }
+      return { im, w, h, label: `${p.n}.${j + 1}`, name: photoName(p, ph[j]) };
+    };
+    const captions = row => { font('normal'); doc.setFontSize(8.5); row.forEach(q => { q.lines = doc.splitTextToSize(`Photo ${q.label}${q.name ? ' — ' + q.name : ''}`, colW).slice(0, 2); }); return Math.max(...row.map(q => q.lines.length)) * 10.5; };
+    const drawRow = (row, scale) => {
+      // Photos sit side by side from the left margin, each caption right under its own photo
       font('normal'); doc.setFontSize(8.5);
-      pair.forEach(q => { q.lines = doc.splitTextToSize(`Photo ${q.label}${q.name ? ' — ' + q.name : ''}`, colW).slice(0, 2); });
-      const capH = Math.max(...pair.map(q => q.lines.length)) * 10.5;
-      const imgH = Math.max(...pair.map(q => q.h));
-      const rowH = imgH + 6 + capH;
-      ensure(rowH);
-      pair.forEach((q, k) => {
-        const x = M + k * (colW + gap) + (colW - q.w) / 2;
-        doc.addImage(q.im.data, 'JPEG', x, y, q.w, q.h, undefined, 'FAST');
+      row.forEach(q => { q.cw = Math.max(q.w * scale, 110); q.lines = doc.splitTextToSize(`Photo ${q.label}${q.name ? ' — ' + q.name : ''}`, q.cw).slice(0, 2); });
+      const capH = Math.max(...row.map(q => q.lines.length)) * 10.5, imgH = Math.max(...row.map(q => q.h)) * scale;
+      ensure(imgH + 6 + capH);
+      let x = M;
+      row.forEach(q => {
+        const qw = q.w * scale, qh = q.h * scale;
+        doc.addImage(q.im.data, 'JPEG', x, y, qw, qh, undefined, 'FAST');
         font(q.name ? 'bold' : 'normal'); doc.setFontSize(8.5); doc.setTextColor(...(q.name ? BLACK : MID));
-        doc.text(q.lines, M + k * (colW + gap), y + q.h + 12, { lineHeightFactor: 1.2 });
+        doc.text(q.lines, x, y + qh + 12, { lineHeightFactor: 1.2 });
+        x += Math.max(qw, q.cw) + gap;
       });
-      y += rowH + 8;
+      y += imgH + 6 + capH + 8;
+    };
+    if (ph.length && ph.length <= FIT_MAX) {
+      const got = (await Promise.all(ph.map((_, j) => loadPhoto(j)))).filter(Boolean);   // one pin's few photos: fine to hold at once
+      const rows = []; for (let i = 0; i < got.length; i += 2) rows.push(got.slice(i, i + 2));
+      if (rows.length) {
+        const fixed = rows.reduce((a, r) => a + captions(r) + 6 + 8, 0), imgs = rows.map(r => Math.max(...r.map(q => q.h)));
+        const room = BOTTOM - y - fixed, need = imgs.reduce((a, b) => a + b, 0);
+        let scale = 1;
+        if (need > room && room > 0) { const f = room / need; if (Math.min(...got.map(q => Math.max(q.w, q.h))) * f >= MIN_PHOTO) scale = f; }
+        for (const r of rows) drawRow(r, scale);
+      }
+    } else {
+      for (let i = 0; i < ph.length; i += 2) {
+        const row = []; for (let j = i; j < Math.min(i + 2, ph.length); j++) { const q = await loadPhoto(j); if (q) row.push(q); }
+        if (row.length) drawRow(row, 1);
+      }
     }
     y += 14;
   }
 
   if (snipSheet) snipSheet.im.src = ''; snipSheet = null;
+  for (const j of jumps) {
+    const to = pinAt[j.id]; if (!to) continue;
+    doc.setPage(j.page);
+    doc.link(j.x, j.y, j.w, j.h, { pageNumber: to.page, top: to.top });
+    if (j.num) { font('bold'); doc.setFontSize(j.num.size); doc.setTextColor(...BLACK); doc.text(String(to.page), j.num.x, j.num.y, { align: j.num.align }); }
+  }
   // Header + footer on every page
   const N = doc.getNumberOfPages();
   for (let i = 1; i <= N; i++) {
