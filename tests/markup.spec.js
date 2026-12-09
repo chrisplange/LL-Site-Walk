@@ -87,6 +87,9 @@ test('add a text label, type in it, move it, resize it and delete it', async ({ 
   await expect(page.locator('#mkTextIn')).toBeFocused();
   await page.keyboard.type('Main switch');
   await page.keyboard.press('Enter');
+  // Started with a tap, so no keyboard hints or focus ring on the photo afterwards (as on a phone after the keyboard's Done)
+  await expect(page.locator('#lbPic')).not.toBeFocused();
+  await expect(page.locator('#lbHint')).not.toContainText('Arrow keys');
   let m = await marks(page);
   expect(m).toEqual([expect.objectContaining({ text: 'Main switch' })]);
   expect(m[0].x).toBeCloseTo(500, -1);
@@ -176,6 +179,11 @@ const stored = page => page.evaluate(db => new Promise((res, rej) => {
     });
   };
 }), brandOf().db);
+/** Reaches the photo with the Tab key, as a keyboard user does (Done comes just before it) */
+async function tabToPhoto(page) {
+  await page.focus('#mkDone'); await page.keyboard.press('Tab');
+  await expect(page.locator('#lbPic')).toBeFocused();
+}
 /** A tap on a button that leaves the focus where it was, as on iPhone (where the keyboard stays up) */
 const tapKeepingFocus = (page, sel) => page.locator(sel).evaluate(b => b.click());
 
@@ -246,14 +254,14 @@ test('a label stays inside the photo, so the report shows all of it', async ({ p
 test('keyboard: pick, move, resize and delete marks; Escape cancels a drag', async ({ page }) => {
   await openPhoto(page);
   await page.click('#lbMarkup');
-  await page.focus('#lbPic');
+  await tabToPhoto(page);
   await page.keyboard.press('a');                          // an arrow at the middle
   expect(await marks(page)).toHaveLength(1);
   const x2 = (await marks(page))[0].x2;
   await page.keyboard.press('Shift+ArrowLeft');            // selected: move it 5% left
   expect((await marks(page))[0].x2).toBeCloseTo(x2 - 50, -1);
   await page.keyboard.press('t'); await page.keyboard.type('Gap'); await page.keyboard.press('Enter');
-  await page.focus('#lbPic');
+  await tabToPhoto(page);
   await page.keyboard.press(']');                          // the first mark (the arrow)
   await expect(page.locator('#lbMarks .sel .dot')).toHaveCount(2);
   await page.keyboard.press(']');                          // the label
@@ -308,7 +316,7 @@ test('keyboard, continued: typing hands back to the photo, nudges are one undo s
   await openPhoto(page);
   await expect(page.locator('#lbPic')).not.toHaveAttribute('tabindex');        // no tab stop on the photo outside Markup
   await page.click('#lbMarkup');
-  await page.focus('#lbPic');
+  await tabToPhoto(page);
   await page.keyboard.press('t'); await page.keyboard.type('Vent'); await page.keyboard.press('Enter');
   await expect(page.locator('#lbPic')).toBeFocused();                           // so the keys below still work
   await page.keyboard.press('a');
@@ -321,10 +329,14 @@ test('keyboard, continued: typing hands back to the photo, nudges are one undo s
   expect(moved.y2).toBeCloseTo(start.y2 - 10, -1); expect(moved.y1).toBeCloseTo(start.y1, -1);
   await page.click('#mkUndo');                                                   // …is one undo step
   expect(await arrow()).toEqual(start);
-  await page.focus('#lbPic'); await page.keyboard.press(']');                     // the first mark: the arrow
+  await tabToPhoto(page); await page.keyboard.press(']');                     // the first mark: the arrow
   for (let i = 0; i < 80; i++) await page.keyboard.press('-');                  // as short as it goes: still an arrow you can see
   const a = await arrow();
   expect(Math.hypot(a.x2 - a.x1, (a.y2 - a.y1))).toBeGreaterThan(25);
+  const shortest = Math.hypot(a.x2 - a.x1, a.y2 - a.y1);
+  await page.keyboard.press('-');                                               // at the shortest: '-' leaves it be (never longer)
+  const c = await arrow();
+  expect(Math.hypot(c.x2 - c.x1, c.y2 - c.y1)).toBeLessThanOrEqual(shortest + 0.5);
   for (let i = 0; i < 3; i++) await page.keyboard.press('+');
   const b = await arrow();
   expect(Math.hypot(b.x2 - b.x1, b.y2 - b.y1)).toBeGreaterThan(Math.hypot(a.x2 - a.x1, a.y2 - a.y1) * 1.2);
@@ -346,4 +358,21 @@ test('a toolbar button pressed from the keyboard mid-drag, and closing the colou
   await page.mouse.click(...Object.values(await at(page, 0.5, 0.2)));
   await expect(page.locator('#mkColours')).toBeHidden();
   expect(await page.evaluate(() => document.activeElement.closest('#mkColours'))).toBeNull();
+});
+
+test('a colour picked straight after keyboard nudges is its own undo step, after the nudges', async ({ page }) => {
+  await openPhoto(page);
+  await page.click('#lbMarkup');
+  await tabToPhoto(page);
+  await page.keyboard.press('a');
+  const start = (await marks(page))[0];
+  await page.keyboard.press('ArrowRight'); await page.keyboard.press('ArrowRight');
+  await page.click('#mkColour'); await page.click('#mkColours [data-c="blue"]');   // within the half-second the nudges wait
+  const fill = () => page.locator('#lbMarks > g[data-i] polygon').nth(1).getAttribute('fill');
+  expect(await fill()).toBe('#0A84FF');
+  await page.click('#mkUndo');                                                      // the colour first…
+  expect(await fill()).toBe('#E5372B');
+  expect((await marks(page))[0].x1).toBeCloseTo(start.x1 + 20, -1);
+  await page.click('#mkUndo');                                                      // …then the nudges
+  expect((await marks(page))[0]).toEqual(start);
 });

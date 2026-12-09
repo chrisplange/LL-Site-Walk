@@ -178,7 +178,7 @@ test('LikeNew 1.4.1 updates to this version with every survey and setting intact
 
 // A phone still on 1.4.1 (before it updates itself) can get a pin with labels from a newer phone, by sync or backup.
 // 1.4.1 only knows arrows (p.marks); labels are kept apart (p.labels) so it leaves them alone, even when its
-// "Undo arrow" is used, and they are all still there once it has updated.
+// "Undo arrow" is used, and the label shows on the photo once it has updated to this version.
 test('LikeNew 1.4.1 leaves labels from a newer version alone', async ({ page, ownServer }) => {
   test.skip(brandOf().brand !== 'likenew', 'LikeNew only');
   test.setTimeout(120_000);
@@ -186,6 +186,8 @@ test('LikeNew 1.4.1 leaves labels from a newer version alone', async ({ page, ow
   ownServer.mounts['/likenew/'] = [OLD, ROOT];
   await openApp(page, site);
   await expect(page.locator('#storageInfo')).toContainText('v1.4.1');
+  await expect(page.locator('#netChip')).toHaveText('Ready', { timeout: 30_000 });
+  await openApp(page, site);                                    // from the offline copy, so it can update itself later
   await newSurvey(page, 'Reptile house', { plan: false });
   await addPinNoPlan(page);
   await fillPin(page, { location: 'Vivarium', photos: [PHOTO_A] });
@@ -210,7 +212,7 @@ test('LikeNew 1.4.1 leaves labels from a newer version alone', async ({ page, ow
   await edit('p.labels = { [p.photos[0]]: [a] };', label);
   await page.reload();
   await expect(page.locator('#surveyList')).toContainText('Reptile house');
-  await page.locator('#surveyList .card, #surveyList [data-id]').first().click();
+  await page.locator('#surveyList .scard', { hasText: 'Reptile house' }).click();
   await page.locator('#stopList .stop').first().click();
   await page.click('#sPhotos button');
   await expect(page.locator('#lbUndo')).toBeEnabled();
@@ -221,4 +223,16 @@ test('LikeNew 1.4.1 leaves labels from a newer version alone', async ({ page, ow
   const after = await edit('return { marks: p.marks || null, labels: p.labels };');
   expect(Object.values(after.marks || {}).flat()).toEqual([]);
   expect(Object.values(after.labels)).toEqual([[label]]);
+
+  // ---- It updates itself to this version: the label is on the photo ----
+  ownServer.mounts['/likenew/'] = [LIKENEW_SITE];
+  const reloaded = page.waitForEvent('load', { timeout: 30_000 });
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));   // back to the app: it checks for an update
+  await reloaded;
+  await expect(page.locator('#storageInfo')).not.toContainText('v1.4.1');
+  await page.locator('#surveyList .scard', { hasText: 'Reptile house' }).click();
+  await page.locator('#stopList .stop').first().click();
+  await page.click('#sPhotos button');
+  await expect(page.locator('#lbMarks text')).toHaveText('Heat lamp');
+  await expect(page.locator('#lbMarks text')).toHaveAttribute('fill', '#FFD60A');
 });

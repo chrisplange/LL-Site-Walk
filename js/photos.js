@@ -71,7 +71,7 @@ function lbFit() {
    drawing them as nothing or removing them with their "Undo arrow". Labels are always drawn above arrows.
    In markup mode: drag on the photo to draw an arrow (a tap with nothing selected drops a quick one); tap a mark to select it;
    drag it to move it; drag its dots to resize it; + Text adds a label. Every change can be undone and redone. ---- */
-const MK = { on: false, list: [], sel: -1, drag: null, undo: [], redo: [], typing: false, colour: 'red', kb: false, nudge: null };
+const MK = { on: false, list: [], sel: -1, drag: null, undo: [], redo: [], typing: false, colour: 'red', kb: false, kbEdit: false, nudge: null };
 /* The colours on offer, as in iOS Markup. Light ones get a dark outline, the rest a white one, so each reads on any photo. */
 const COLOURS = [
   { k: 'red', v: '#E5372B', name: 'Red' }, { k: 'yellow', v: '#FFD60A', name: 'Yellow', light: true }, { k: 'green', v: '#30B94D', name: 'Green' },
@@ -327,6 +327,7 @@ function showColours(on) {
 }
 /* A colour picked: it is used for the next marks, and the selected mark (if any) takes it too */
 function pickColour(k) {
+  flushNudge(); // keyboard nudges just before: their own undo step, first
   MK.colour = k; ls.set('markup.colour', k);
   showColours(false);
   const m = MK.list[MK.sel];
@@ -336,7 +337,10 @@ function pickColour(k) {
     commit(before);
   } else renderMarks();
 }
-function editText() { const ti = $('mkTextIn'); ti.hidden = false; ti.focus(); ti.select(); }
+function editText() {
+  MK.kbEdit = MK.kb; // started from the keyboard (T, with the photo focused): Enter hands the keyboard back to the photo
+  const ti = $('mkTextIn'); ti.hidden = false; ti.focus(); ti.select();
+}
 function addText() {
   if (!$('lbImg').naturalWidth) return;
   settle();
@@ -364,7 +368,7 @@ function undoRedo(dir) {
 }
 function deleteSel() {
   const m = MK.list[MK.sel]; if (!m) return;
-  if (document.activeElement === $('mkDel')) $('lbPic').focus(); // the button is about to be disabled: keep the keyboard on the photo
+  if (document.activeElement === $('mkDel') && $('mkDel').matches(':focus-visible')) $('lbPic').focus(); // pressed from the keyboard, and about to be disabled: keep the keyboard on the photo
   settle();
   const i = MK.list.indexOf(m); if (i < 0) { MK.sel = -1; renderMarks(); return; } // an emptied label: already gone
   const before = clone(MK.list);
@@ -385,6 +389,7 @@ function keyEdit(e) {
   const step = e.shiftKey ? 0.05 : 0.01, mv = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[k];
   const grow = k === '+' || k === '=' ? 1.1 : k === '-' || k === '_' ? 1 / 1.1 : 0;
   if (!mv && !grow) return false;
+  if (!$('lbImg').naturalWidth) return true; // the photo hasn't loaded yet
   if (!MK.nudge) { settle(); MK.nudge = { before: clone(MK.list), t: 0 }; } // a run of presses (or a held key) is one undo step
   const i = MK.list.indexOf(m); if (i < 0) return true;
   if (isText(m)) {
@@ -397,7 +402,7 @@ function keyEdit(e) {
     Object.assign(m, { x1: r4(m.x1 + du), y1: r4(m.y1 + dv), x2: r4(m.x2 + du), y2: r4(m.y2 + dv) });
   } else { // longer or shorter from its tail, keeping its direction, never so short it can't be seen or past the edge
     const ar = vb().H / 1000, dx = m.x2 - m.x1, dy = m.y2 - m.y1, len = Math.hypot(dx, dy * ar) || 1e-6;
-    let f = Math.max(grow, 0.03 / len);
+    let f = grow < 1 ? (len <= 0.03 ? 1 : Math.max(grow, 0.03 / len)) : grow; // shrinking stops at the shortest that can be seen
     for (const [p0, d] of [[m.x1, dx], [m.y1, dy]]) if (d) { const lim = ((d > 0 ? 1 : 0) - p0) / d; if (lim > 0) f = Math.min(f, lim); } // the tip stops at the edge
     Object.assign(m, { x2: r4(m.x1 + dx * f), y2: r4(m.y1 + dy * f) });
   }
@@ -466,6 +471,7 @@ function start() {
   $('mkColours').innerHTML = COLOURS.map(c => `<button type="button" aria-pressed="false" data-c="${c.k}" aria-label="${c.name}" title="${c.name}" style="--sw:${c.v}"></button>`).join('');
   $('mkColours').addEventListener('focusout', e => { if (!$('mkColours').hidden && !e.relatedTarget?.closest?.('.mkcol') && e.relatedTarget) showColours(false); });
   $('mkColour').onclick = () => {
+    flushNudge();
     const open = $('mkColours').hidden;
     if (document.activeElement === $('mkTextIn')) $('mkTextIn').blur(); // finish typing first, so a recolour is its own undo step
     showColours(open);
@@ -491,7 +497,7 @@ function start() {
   };
   ti.addEventListener('blur', doneTyping);
   /* Enter (or Escape) ends the typing; the keyboard goes back to the photo, so [ ] and the arrow keys carry on working */
-  ti.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); $('lbPic').focus(); } });
+  ti.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (MK.kbEdit) $('lbPic').focus(); else ti.blur(); } });
   document.addEventListener('keydown', e => {
     if (!MK.on || $('lb').hidden || e.target === ti || e.target === $('lbName') || $('mkColours').contains(e.target)) return;
     if (MK.drag) { e.preventDefault(); if (e.key === 'Escape') mkCancel(); return; } // nothing else mid-drag (not even Enter on a button)
@@ -501,7 +507,8 @@ function start() {
     else if (e.key === 'Escape') { e.preventDefault(); if (MK.sel >= 0) { settle(); select(-1); } else setMarkup(false); }
     else if (e.target === $('lbPic') && !e.metaKey && !e.ctrlKey && keyEdit(e)) e.preventDefault();
   });
-  $('lbPic').addEventListener('focus', () => { MK.kb = true; renderTools(); });
+  /* Keyboard hints (and the focus ring) only for keyboard users, not after a tap */
+  $('lbPic').addEventListener('focus', () => { MK.kb = $('lbPic').matches(':focus-visible'); renderTools(); });
   $('lbPic').addEventListener('blur', () => { MK.kb = false; renderTools(); });
   (function attachLbZoom() {
     const pic = $('lbPic');
