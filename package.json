@@ -1,12 +1,13 @@
 {
   "name": "observer",
   "private": true,
-  "description": "Tooling for testing Observer. The app itself needs no build or install: see README.",
+  "description": "Tooling for testing Observer and building LikeNew. The app itself needs no build or install: see README.",
   "type": "module",
   "scripts": {
     "test": "playwright test",
     "check": "tsc -p jsconfig.json",
-    "serve": "node tests/serve.js"
+    "serve": "node tests/serve.js",
+    "build:likenew": "node tools/build-brand.mjs likenew"
   },
   "devDependencies": {
     "@playwright/test": "1.63.0",
