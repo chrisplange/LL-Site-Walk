@@ -1,6 +1,6 @@
 /* Handing files over: the report/file ready sheet, survey files (.sitewalk) export, export all and import. */
 import { APP_VERSION, BRAND } from './config.js';
-import { $, appear, esc, fmtDate, storageMsg, toast, uid, vanish } from './util.js';
+import { $, appear, esc, fmtDate, hideToast, storageMsg, toast, uid, vanish } from './util.js';
 import { dropURL, idb } from './db.js';
 import { S, whileBusy } from './state.js';
 import { renderList } from './list.js';
@@ -174,10 +174,15 @@ async function importMany(list) {
 /* Start-up wiring (event handlers and the like): main.js calls this once every module has loaded. */
 function start() {
   $('reportBtn').onclick = async () => {
+    const btn = $('reportBtn');
+    if (btn.getAttribute('aria-busy') === 'true') return;
+    if (!S.stops.length) { toast('Add a pin first. The report lists every pin.'); return; }
     flushSaves();
-    const btn = $('reportBtn'), lbl = $('reportLbl'); btn.disabled = true; const label = 'Share report';
+    btn.setAttribute('aria-busy', 'true'); btn.setAttribute('aria-label', 'Building the report');
+    toast('Building the report…', Infinity);
     try {
-      const blob = await whileBusy(() => buildReport(t => (lbl.textContent = t)));
+      const blob = await whileBusy(() => buildReport(t => toast(t, Infinity)));   // progress in the toast: the button only has room for a spinner
+      hideToast();
       const date = new Date().toISOString().slice(0, 10);
       const base = (S.cur.name || 'survey').replace(/[^\p{L}\p{N}\- ]+/gu, '').trim().replace(/\s+/g, '-') || 'survey';
       readyFile = new File([blob], `${base}-survey-${date}.pdf`, { type: 'application/pdf' });
@@ -188,7 +193,7 @@ function start() {
       $('readyShare').hidden = !(navigator.canShare && navigator.canShare({ files: [readyFile] }));
       appear($('ready'));
     } catch (e) { toast('Could not build the report: ' + (e.message || e), 5000); }
-    finally { lbl.textContent = label; btn.disabled = !S.stops.length; }
+    finally { btn.removeAttribute('aria-busy'); btn.setAttribute('aria-label', 'Share report'); }
   };
   $('readyShare').onclick = async () => {
     const files = readyList(); if (!files.length) return;

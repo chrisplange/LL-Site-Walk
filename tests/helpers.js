@@ -135,7 +135,9 @@ async function saveReady(page) {
 /** Builds the report for the open survey and returns the PDF. */
 export async function buildReport(page) {
   await page.click('#reportBtn');
+  await expect(page.locator('#reportBtn')).toHaveAttribute('aria-busy', 'true');    // a spinner while it builds…
   await expect(page.locator('#readyTitle')).toHaveText('Report ready', { timeout: 60_000 });
+  await expect(page.locator('#reportBtn')).not.toHaveAttribute('aria-busy');        // …and the share icon again once it's done
   return saveReady(page);
 }
 

@@ -316,9 +316,21 @@ details.settings .in{padding:4px 16px 16px;display:flex;flex-direction:column;ga
 .actionbar .in{max-width:900px;margin:0 auto}
 .actionbar .btn{width:100%;min-height:50px;font-size:17px;letter-spacing:-.015em}
 /* Tablet / large screen in landscape, with a plan loaded: plan + button on the left, stops on the right */
-.shead{display:flex;flex-direction:column;gap:16px}
-#reportBtn{min-height:38px;padding:0 14px 0 12px;font-size:14px}
-#reportBtn svg{width:17px;height:17px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.shead{display:flex;flex-direction:row;align-items:flex-start;gap:12px}
+.shead .stitle{flex:1;min-width:0}
+/* Round icon button (44 × 44 pt), as iOS toolbar buttons: Share report, beside the survey name */
+.iconbtn{flex:none;display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;padding:0;border:0;border-radius:50%;
+  background:var(--btn);color:var(--label);-webkit-tap-highlight-color:transparent;transition:background-color var(--t) var(--ease),opacity var(--t) var(--ease)}
+@media (hover:hover){.iconbtn:hover{background:var(--btn-hover)}}
+.iconbtn:focus-visible{box-shadow:0 0 0 2px var(--content),0 0 0 4px var(--accent)}
+.iconbtn svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.iconbtn[aria-disabled="true"]{opacity:.45}                 /* nothing to share yet: still tappable, says why */
+.iconbtn .spin{display:none;width:18px;height:18px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%}
+.iconbtn[aria-busy="true"] svg{display:none}
+.iconbtn[aria-busy="true"] .spin{display:block;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes spinfade{from{opacity:.3}}
+@media (prefers-reduced-motion:reduce){.iconbtn[aria-busy="true"] .spin{animation:spinfade 1s ease-in-out infinite alternate}}
 .leftcol,.rightcol{display:flex;flex-direction:column;gap:16px;min-width:0}
 .rightcol{gap:0}
 @media (min-width:900px) and (orientation:landscape){
@@ -607,9 +619,8 @@ body.editing{overflow:hidden}
       <input id="svName" aria-label="Survey name" maxlength="90" placeholder="Name this survey">
       <div class="meta"><span><b id="cStops">0</b> <span id="cStopsLbl">pins</span></span><span><b id="cPhotos">0</b> photos</span><span id="cIssuesWrap" hidden><b id="cIssues" style="color:var(--issue)">0</b><span id="cIssuesLbl"> issues</span></span><span id="svSurveyor"></span></div>
     </div>
-    <div class="row">
-      <button class="btn dark" id="reportBtn" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5M5 12v8h14v-8"/></svg><span id="reportLbl">Share report</span></button>
-    </div></div>
+    <button class="iconbtn" id="reportBtn" aria-label="Share report" title="Share report"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5M5 12v8h14v-8"/></svg><span class="spin" aria-hidden="true"></span></button>
+    </div>
     <div class="leftcol">
       <section class="panel" id="mapPanel" aria-label="Site plan"></section>
       <div class="actionbar" id="actionBar"><div class="in"><button class="btn primary" id="addBtn">+ Drop pin</button></div></div>

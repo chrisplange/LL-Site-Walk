@@ -49,7 +49,7 @@ function renderSurvey(full) {
   $('addBtn').textContent = mv ? `Cancel moving pin ${mv.n}` : hasMap ? (S.armed ? 'Tap the plan… (cancel)' : '+ Drop pin') : '+ New pin';
   $('addBtn').classList.toggle('armed', S.armed || !!mv);
   $('addBtn').classList.toggle('primary', !S.armed && !mv);
-  $('reportBtn').disabled = !S.stops.length;
+  $('reportBtn').setAttribute('aria-disabled', String(!S.stops.length));   // still tappable: it says to add a pin first
   renderMap(); renderStops(); renderSettings(full);
   if (S.selId) renderSheet(false);
 }

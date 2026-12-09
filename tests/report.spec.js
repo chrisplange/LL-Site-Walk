@@ -4,7 +4,11 @@ import { test, expect, openApp, newSurvey, loadPlan, dropPin, fillPin, closePin,
 test('builds a PDF report with the survey, its pins, photos and issues', async ({ page }) => {
   await openApp(page);
   await newSurvey(page, 'Savanna exhibit', { surveyor: 'Dana Field' });
-  await expect(page.locator('#reportBtn')).toBeDisabled();   // nothing to report yet
+  // Nothing to report yet: the share button looks unavailable and says why when tapped
+  const share = page.getByRole('button', { name: 'Share report' });
+  await expect(share).toHaveAttribute('aria-disabled', 'true');
+  await share.click({ force: true });   // Playwright won't click an aria-disabled button; a finger still can
+  await expect(page.locator('#toast')).toContainText('Add a pin first');
   await loadPlan(page);
 
   await dropPin(page, 0.3, 0.3);
@@ -12,6 +16,7 @@ test('builds a PDF report with the survey, its pins, photos and issues', async (
   await page.locator('#sDims > summary').click();
   await page.fill('#sDimW', '24 6');
   await closePin(page);
+  await expect(share).toHaveAttribute('aria-disabled', 'false');
   await dropPin(page, 0.7, 0.7);
   await fillPin(page, { location: 'Keeper gate', notes: 'Hinge is broken', issue: true });
   await closePin(page);
