@@ -46,7 +46,7 @@ Wait until the top-right label says **Ready offline**. From then on it works wit
 3. Tick **Issue** (next to **Add from library**) on any pin that's a problem. Its pin turns red, and the report lists it under **Issues**.
    On an iPad (or any large screen) held in landscape, the plan and **+ Drop pin** sit on the left and the list of pins on the right.
 4. GPS is off by default. Turn on **Record GPS with each new pin** in Survey settings to save a location fix with each new pin (works offline too).
-5. **Build report (PDF)** builds the report. Each pin that has photos starts on a new page. Every placed pin includes a close-up of the plan around its pin (adjust `SNIP_FRACTION` in `app.js` to show more or less of the sheet). Then tap **Share…** to send it to Mail, Teams, Files or AirDrop. If you're offline, save it to Files and send it later.
+5. **Build report (PDF)** builds the report. Each pin that has photos starts on a new page. Every placed pin includes a close-up of the plan around its pin (adjust `SNIP_FRACTION` in `js/report.js` to show more or less of the sheet). Then tap **Share…** to send it to Mail, Teams, Files or AirDrop. If you're offline, save it to Files and send it later.
 6. Once the report is shared, delete the survey (Survey settings → Delete survey) to free up space.
 
 ## Sync and sharing (Cloudflare hosting with sync turned on)
@@ -107,7 +107,7 @@ If you change the helper's code, paste the new `drive-worker/worker.js` into **E
 
 ### Step 3: Turn it on in the app
 
-Put the Worker's address in `DRIVE_WORKER` (Observer uses `https://observer-drive.chrisplange.workers.dev`) near the top of `app.js`, then change `VERSION` in `sw.js` and publish. Without the helper, put the client ID in `DRIVE_CLIENT_ID` instead. Neither value is a secret. Until one of them is filled in, the Google Drive option doesn't appear in the app.
+Put the Worker's address in `DRIVE_WORKER` (Observer uses `https://observer-drive.chrisplange.workers.dev`) in `js/config.js`, then change `VERSION` in `sw.js` and publish. Without the helper, put the client ID in `DRIVE_CLIENT_ID` instead. Neither value is a secret. Until one of them is filled in, the Google Drive option doesn't appear in the app.
 
 To remove the app's access later from Google's side, use **Security → Third-party connections** in your Google Account; the app then shows **Reconnect**.
 
@@ -143,7 +143,7 @@ Without sync, finish a survey on one device before carrying on with it on the ot
 
 - **Data lives only on that phone.** If the app is deleted from the Home Screen, its surveys go with it. Share the report or export the survey file before you remove the app or switch phones.
 - **Use the Home Screen icon, not a Safari tab.** iPhone can clear data for websites that haven't been opened in a while, but it doesn't do that for installed Home Screen apps.
-- **Report header/footer:** Set by the `BRAND` line near the top of `app.js` (name, tagline and an optional web address). Edit them there.
+- **Report header/footer:** Set by the `BRAND` line in `js/config.js` (name, tagline and an optional web address). Edit them there.
 - **Updating the app:** Replace the files on the host, then change `VERSION` at the top of `sw.js` (for example `sitewalk-1.0.1`). From v1.7.3 on, phones check for updates whenever the app is opened or brought back to the screen with a signal, and switch to the new version on their own (after you close any pin or photo you have open). Existing surveys are kept. The version number is shown at the bottom of the Surveys screen.
 
 ## Files
@@ -151,9 +151,31 @@ Without sync, finish a survey on one device before carrying on with it on the ot
 | File | Purpose |
 |---|---|
 | `index.html` | App screens and styling |
-| `app.js` | App logic, on-phone storage, PDF report builder |
+| `js/` | App logic, one file per part of the app (see **Working on the code**) |
 | `sw.js` | Offline support (caches the app on the phone) |
 | `manifest.webmanifest`, `icons/` | Home Screen name and icon |
 | `_worker.js` | Sync server (runs on Cloudflare Pages; ignored by other hosts) |
 | `CLOUDFLARE-SETUP.md` | Hosting on Cloudflare Pages behind team sign-in (one-time email codes) |
 | `vendor/` | PDF reader (pdf.js), PDF writer (jsPDF) and PDF page extractor (pdf-lib, for sharp zoom), bundled so nothing loads from the internet |
+
+## Working on the code
+
+There's no build step: the browser loads the files in `js/` as they are, as standard JavaScript modules (`<script type="module">`). Edit a file, refresh the page and you see the change. To try the app on your computer, serve the folder over http (for example `npx serve .`) rather than opening `index.html` as a file, because browsers don't load modules from `file://`.
+
+| File | What's in it |
+|---|---|
+| `js/main.js` | Entry point: starts each part of the app, then opens the Surveys screen |
+| `js/config.js` | Settings to edit per deployment: version, Google Drive helper, report branding |
+| `js/util.js`, `js/dims.js` | Small shared helpers; room dimensions |
+| `js/db.js`, `js/state.js` | Storage on the device (IndexedDB); the open survey and saving it |
+| `js/list.js`, `js/survey.js` | Surveys screen; opening a survey and its long-press menu |
+| `js/sheets.js`, `js/zoom.js`, `js/plan.js` | Survey screen and plan sheets; zooming (sharp zoom for PDF sheets); placing and moving pins |
+| `js/stops.js`, `js/photos.js` | The pin editor; photos, photo names and arrows |
+| `js/settings.js`, `js/planfile.js` | Survey settings; loading a plan from a PDF or image |
+| `js/report.js`, `js/files.js` | PDF report; sharing it, and exporting and importing `.sitewalk` files |
+| `js/drive.js`, `js/team.js` | Google Drive backup; team backup with invite codes |
+| `js/sync.js`, `js/shell.js` | Sync server; connection status, install prompt, service worker updates |
+
+- **Loading order.** When a module loads, it only defines things. Its event handlers are set up in its `start()` function, and `main.js` calls each module's `start()`. Modules use each other's functions freely in both directions, and this rule keeps that safe. Put new start-up code in the module's `start()`, not at the top level.
+- **New files** must also be added to the `ASSETS` list in `sw.js`, or the app won't open offline.
+- **Checking for mistakes.** `jsconfig.json` turns on type checking in VS Code, which underlines misspelled names, missing imports and wrong arguments. Nothing is compiled. To check every file at once, run `npx -p typescript tsc -p jsconfig.json` (it should print nothing). `js/globals.d.ts` describes the libraries in `vendor/` for the checker; the browser never loads it.

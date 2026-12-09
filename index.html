@@ -79,7 +79,7 @@
 *{box-sizing:border-box}
 html,body{margin:0;background:var(--content);color:var(--label);font-family:var(--f);font-size:17px;line-height:1.41;letter-spacing:-.014em;
   -webkit-text-size-adjust:100%;-webkit-font-smoothing:antialiased;font-feature-settings:"cv11","ss03"}
-/* Page itself never zooms; only the plan window does (handled in app.js) */
+/* Page itself never zooms; only the plan window does (handled in js/zoom.js) */
 html,body{touch-action:pan-x pan-y}
 body{padding-bottom:calc(120px + env(safe-area-inset-bottom,0px))}
 img{max-width:100%}
@@ -511,7 +511,7 @@ body.editing{overflow:hidden}
 .linkbtn{align-self:flex-start;border:0;background:none;padding:6px 0;font-size:15px;color:var(--red);min-height:36px}
 .linkbtn.plain{color:var(--label);text-decoration:underline;text-underline-offset:3px;display:block}
 .btn.small{min-height:34px;padding:6px 12px;font-size:14px}
-/* ---------- exits: everything that fades in also fades out (vanish() in app.js adds .leaving) ---------- */
+/* ---------- exits: everything that fades in also fades out (vanish() in js/util.js adds .leaving) ---------- */
 .leaving{pointer-events:none}
 .hint{transition:color var(--t) var(--ease)}
 @media (prefers-reduced-motion:no-preference){
@@ -775,6 +775,6 @@ body.editing{overflow:hidden}
 
 <script src="vendor/pdf.min.js"></script>
 <script src="vendor/jspdf.umd.min.js"></script>
-<script src="app.js"></script>
+<script type="module" src="js/main.js"></script>
 </body>
 </html>
